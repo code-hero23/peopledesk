@@ -10,7 +10,8 @@ const {
     deleteDailyWorkLog,
     getStats,
     importProjectDetails,
-    syncSystemProjects
+    syncSystemProjects,
+    seedDemoData
 } = require('../controllers/carpenterManagementController');
 const { protect } = require('../middlewares/authMiddleware');
 const { upload, uploadExcel } = require('../middlewares/uploadMiddleware');
@@ -20,6 +21,7 @@ router.use(protect);
 router.get('/stats', getStats);
 router.post('/import-projects', uploadExcel.single('file'), importProjectDetails);
 router.post('/sync-system-projects', syncSystemProjects);
+router.post('/seed-demo-data', seedDemoData);
 
 router.route('/assignments')
     .get(getAssignments)

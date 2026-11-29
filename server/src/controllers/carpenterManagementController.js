@@ -710,6 +710,26 @@ const syncSystemProjects = async (req, res) => {
     }
 };
 
+// @desc    Seed 8 demo projects for each status (40 total)
+// @route   POST /api/carpenter-management/seed-demo-data
+// @access  Private
+const seedDemoData = async (req, res) => {
+    if (!isAuthorized(req.user)) {
+        return res.status(403).json({ message: 'Not authorized' });
+    }
+    try {
+        const { seedCarpenterData } = require('../../scripts/seedCarpenterData');
+        const count = await seedCarpenterData(req.user.id, req.user.name);
+        res.json({
+            message: `Successfully seeded ${count} projects (8 per status) across Carpenter Hub and Assign Site!`,
+            count
+        });
+    } catch (error) {
+        console.error('Seed demo data error:', error);
+        res.status(500).json({ message: 'Failed to seed demo data', error: error.message });
+    }
+};
+
 module.exports = {
     getAssignments,
     getAssignmentById,
@@ -720,5 +740,6 @@ module.exports = {
     deleteDailyWorkLog,
     getStats,
     importProjectDetails,
-    syncSystemProjects
+    syncSystemProjects,
+    seedDemoData
 };
