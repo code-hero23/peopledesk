@@ -710,23 +710,20 @@ const syncSystemProjects = async (req, res) => {
     }
 };
 
-// @desc    Seed 8 demo projects for each status (40 total)
-// @route   POST /api/carpenter-management/seed-demo-data
-// @access  Private
-const seedDemoData = async (req, res) => {
+// @desc    Clear all carpenter data (hub records, assignments, logs) for fresh start
+// @route   POST /api/carpenter-management/clear-all-data
+// @access  Private (Vendor Management / Admin only)
+const clearAllData = async (req, res) => {
     if (!isAuthorized(req.user)) {
         return res.status(403).json({ message: 'Not authorized' });
     }
     try {
-        const { seedCarpenterData } = require('../../scripts/seedCarpenterData');
-        const count = await seedCarpenterData(req.user.id, req.user.name);
-        res.json({
-            message: `Successfully seeded ${count} projects (8 per status) across Carpenter Hub and Assign Site!`,
-            count
-        });
+        const { clearCarpenterData } = require('../../scripts/clearCarpenterData');
+        await clearCarpenterData();
+        res.json({ message: 'All carpenter records, assignments, and daily logs cleared successfully for fresh work!' });
     } catch (error) {
-        console.error('Seed demo data error:', error);
-        res.status(500).json({ message: 'Failed to seed demo data', error: error.message });
+        console.error('Clear carpenter data error:', error);
+        res.status(500).json({ message: 'Failed to clear carpenter data', error: error.message });
     }
 };
 
@@ -741,5 +738,5 @@ module.exports = {
     getStats,
     importProjectDetails,
     syncSystemProjects,
-    seedDemoData
+    clearAllData
 };

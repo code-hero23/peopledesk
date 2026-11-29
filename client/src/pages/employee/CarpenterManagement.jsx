@@ -148,7 +148,7 @@ const CarpenterManagement = () => {
     const [isSyncingProjects, setIsSyncingProjects] = useState(false);
     const [uploadDragActive, setUploadDragActive] = useState(false);
     const [uploadErrorMsg, setUploadErrorMsg] = useState('');
-    const [isSeedingDemo, setIsSeedingDemo] = useState(false);
+    const [isClearingData, setIsClearingData] = useState(false);
 
     // ==========================================
     // TAB 2: CARPENTER HUB (FINANCIAL & WORK ORDERS)
@@ -936,20 +936,23 @@ const CarpenterManagement = () => {
         }
     };
 
-    const handleSeedDemoData = async () => {
-        setIsSeedingDemo(true);
+    const handleClearAllData = async () => {
+        if (!window.confirm('Are you sure you want to clear all carpenter records, assignments, and daily work logs? This gives you a completely clean, fresh slate for production.')) {
+            return;
+        }
+        setIsClearingData(true);
         try {
-            const res = await axios.post(`${baseUrl}/carpenter-management/seed-demo-data`, {}, authHeaders);
-            toast.success(res.data?.message || 'Successfully seeded 40 projects (8 per status) across Carpenter Hub and Assign Site!');
+            const res = await axios.post(`${baseUrl}/carpenter-management/clear-all-data`, {}, authHeaders);
+            toast.success(res.data?.message || 'All carpenter records cleared for fresh work!');
             fetchSiteAssignments();
             dispatch(getCarpenterRecords());
             fetchSystemProjects();
             setShowUploadProjectModal(false);
         } catch (err) {
-            console.error('Seed demo data error:', err);
-            toast.error(err.response?.data?.message || 'Failed to seed demo projects');
+            console.error('Clear data error:', err);
+            toast.error(err.response?.data?.message || 'Failed to clear data');
         } finally {
-            setIsSeedingDemo(false);
+            setIsClearingData(false);
         }
     };
 
@@ -1024,17 +1027,6 @@ const CarpenterManagement = () => {
                             >
                                 <FolderSync size={16} className={isSyncingProjects ? 'animate-spin text-amber-600' : 'text-slate-600'} />
                                 <span>Sync Projects</span>
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={handleSeedDemoData}
-                                disabled={isSeedingDemo}
-                                className="hidden lg:flex items-center gap-1.5 px-3 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200/90 rounded-xl text-xs sm:text-sm font-bold transition-all disabled:opacity-50"
-                                title="Instantly populate 8 projects for each status (40 projects total)"
-                            >
-                                <Sparkles size={15} className={isSeedingDemo ? 'animate-spin text-amber-600' : 'text-amber-600'} />
-                                <span>{isSeedingDemo ? 'Seeding...' : 'Load 8 Per Status'}</span>
                             </button>
                         </>
                     )}
@@ -2890,34 +2882,26 @@ const CarpenterManagement = () => {
                                     <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
                                         <button
                                             type="button"
-                                            onClick={handleSeedDemoData}
-                                            disabled={isSeedingDemo}
-                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all disabled:opacity-50"
-                                            title="Instantly generate and reflect 8 realistic projects for each status (40 total)"
-                                        >
-                                            <Sparkles size={13} className={isSeedingDemo ? 'animate-spin' : ''} />
-                                            <span>{isSeedingDemo ? 'Seeding 40 Projects...' : '⚡ Quick Load 8 per Status'}</span>
-                                        </button>
-
-                                        <a
-                                            href="/Carpenter_Sample_40_Projects.xlsx"
-                                            download="Carpenter_Sample_40_Projects.xlsx"
-                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-xl text-xs font-bold shadow-sm transition-all"
-                                            title="Download Excel file containing 8 projects per status (40 total)"
-                                        >
-                                            <FileSpreadsheet size={13} className="text-emerald-600" />
-                                            <span>Download 40 Demo Excel</span>
-                                        </a>
-
-                                        <button
-                                            type="button"
                                             onClick={handleDownloadSampleTemplate}
-                                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-xl text-xs font-bold transition-all"
-                                            title="Download empty starter template"
+                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-xl text-xs font-bold shadow-sm transition-all"
+                                            title="Download starter Excel template with column headers"
                                         >
                                             <Download size={13} />
-                                            <span>Blank Template</span>
+                                            <span>Download Starter Template (.xlsx)</span>
                                         </button>
+
+                                        {canManage && (
+                                            <button
+                                                type="button"
+                                                onClick={handleClearAllData}
+                                                disabled={isClearingData}
+                                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-semibold transition-all"
+                                                title="Clear all records to start completely fresh"
+                                            >
+                                                <Trash2 size={12} />
+                                                <span>{isClearingData ? 'Clearing...' : 'Reset All Records'}</span>
+                                            </button>
+                                        )}
                                     </div>
                                 </div>
 
