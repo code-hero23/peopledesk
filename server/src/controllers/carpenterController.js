@@ -1,28 +1,40 @@
 const prisma = require('../config/prisma');
 const ExcelJS = require('exceljs');
 
-// Helper to check for COO/AM/Admin roles (View & Export access)
+// Helper to check for COO/AM/Admin/Vendor Management roles (View & Export access)
 const isAuthorized = (user) => {
     if (!user) return false;
-    if (user.role === 'ADMIN' || user.role === 'ACCOUNTS_MANAGER') return true;
+    const role = (user.role || '').toUpperCase();
+    const desig = (user.designation || '').toUpperCase();
+    const email = (user.email || '').toLowerCase();
+
+    // Standard PeopleDesk Vendor Management
+    if (desig.includes('VENDOR') && role !== 'WALL2WALL_EMPLOYEE') return true;
+
+    if (user.role === 'ADMIN' || user.role === 'ACCOUNTS_MANAGER' || user.role === 'SUPER_ADMIN') return true;
     if (user.role === 'BUSINESS_HEAD') {
-        const desig = (user.designation || '').toUpperCase();
-        return desig === 'COO' || desig.includes('CHIEF OPERATIONAL OFFICER') || (user.email || '').toLowerCase() === 'designs.cookscape@gmail.com';
+        return desig === 'COO' || desig.includes('CHIEF OPERATIONAL OFFICER') || email === 'designs.cookscape@gmail.com';
     }
-    if ((user.email || '').toLowerCase() === 'designs.cookscape@gmail.com') return true;
+    if (email === 'designs.cookscape@gmail.com') return true;
     return false;
 };
 
 // Helper to check for modification access (Admin is view-only)
 const canEditCarpenter = (user) => {
     if (!user) return false;
+    const role = (user.role || '').toUpperCase();
+    const desig = (user.designation || '').toUpperCase();
+    const email = (user.email || '').toLowerCase();
+
+    // Standard PeopleDesk Vendor Management can create/edit carpenter hub records
+    if (desig.includes('VENDOR') && role !== 'WALL2WALL_EMPLOYEE') return true;
+
     if (user.role === 'ADMIN') return false; // Admin has view-only access
     if (user.role === 'ACCOUNTS_MANAGER') return true;
     if (user.role === 'BUSINESS_HEAD') {
-        const desig = (user.designation || '').toUpperCase();
-        return desig === 'COO' || desig.includes('CHIEF OPERATIONAL OFFICER') || (user.email || '').toLowerCase() === 'designs.cookscape@gmail.com';
+        return desig === 'COO' || desig.includes('CHIEF OPERATIONAL OFFICER') || email === 'designs.cookscape@gmail.com';
     }
-    if ((user.email || '').toLowerCase() === 'designs.cookscape@gmail.com') return true;
+    if (email === 'designs.cookscape@gmail.com') return true;
     return false;
 };
 

@@ -62,6 +62,11 @@ const ensureTables = async () => {
                 "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
         `);
+
+        // Safely ensure aeName column exists
+        await prisma.$executeRawUnsafe(`
+            ALTER TABLE "CarpenterSiteAssignment" ADD COLUMN IF NOT EXISTS "aeName" TEXT;
+        `);
         tablesReady = true;
     } catch (err) {
         console.error('ensureTables (CarpenterManagement) error:', err.message);
@@ -98,7 +103,7 @@ const getAssignments = async (req, res) => {
         let pIndex = 1;
 
         if (search && search.trim()) {
-            query += ` AND (a."siteName" ILIKE $${pIndex} OR a."clientName" ILIKE $${pIndex} OR a."carpenterName" ILIKE $${pIndex} OR a."siteAddress" ILIKE $${pIndex})`;
+            query += ` AND (a."siteName" ILIKE $${pIndex} OR a."clientName" ILIKE $${pIndex} OR a."carpenterName" ILIKE $${pIndex} OR a."siteAddress" ILIKE $${pIndex} OR a."aeName" ILIKE $${pIndex})`;
             params.push(`%${search.trim()}%`);
             pIndex++;
         }
@@ -172,6 +177,7 @@ const createAssignment = async (req, res) => {
         const {
             siteName,
             clientName,
+            aeName,
             siteAddress,
             carpenterName,
             carpenterPhone,
@@ -196,15 +202,16 @@ const createAssignment = async (req, res) => {
 
         const inserted = await prisma.$queryRawUnsafe(`
             INSERT INTO "CarpenterSiteAssignment" (
-                "siteName", "clientName", "siteAddress", "carpenterName", "carpenterPhone",
+                "siteName", "clientName", "aeName", "siteAddress", "carpenterName", "carpenterPhone",
                 "assignedById", "assignedByName", "startDate", "targetDate", "scopeOfWork",
                 "progressPercentage", "status", "remarks", "createdAt", "updatedAt"
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NOW(), NOW())
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW(), NOW())
             RETURNING *
         `, 
             unifiedName, 
             unifiedName, 
+            aeName || '', 
             siteAddress || '', 
             carpenterName, 
             carpenterPhone || '', 
@@ -252,6 +259,7 @@ const updateAssignment = async (req, res) => {
         const {
             siteName,
             clientName,
+            aeName,
             siteAddress,
             carpenterName,
             carpenterPhone,
@@ -273,6 +281,7 @@ const updateAssignment = async (req, res) => {
         const unifiedName = siteName !== undefined ? siteName : clientName;
         const finalSite = unifiedName !== undefined ? unifiedName : cur.siteName;
         const finalClient = unifiedName !== undefined ? unifiedName : (cur.clientName || cur.siteName);
+        const finalAEName = aeName !== undefined ? aeName : cur.aeName;
         const finalAddress = siteAddress !== undefined ? siteAddress : cur.siteAddress;
         const finalCarpenter = carpenterName !== undefined ? carpenterName : cur.carpenterName;
         const finalPhone = carpenterPhone !== undefined ? carpenterPhone : cur.carpenterPhone;
@@ -292,13 +301,13 @@ const updateAssignment = async (req, res) => {
 
         const updated = await prisma.$queryRawUnsafe(`
             UPDATE "CarpenterSiteAssignment"
-            SET "siteName" = $1, "clientName" = $2, "siteAddress" = $3, "carpenterName" = $4,
-                "carpenterPhone" = $5, "startDate" = $6, "targetDate" = $7, "completedDate" = $8,
-                "scopeOfWork" = $9, "progressPercentage" = $10, "status" = $11, "remarks" = $12,
+            SET "siteName" = $1, "clientName" = $2, "aeName" = $3, "siteAddress" = $4, "carpenterName" = $5,
+                "carpenterPhone" = $6, "startDate" = $7, "targetDate" = $8, "completedDate" = $9,
+                "scopeOfWork" = $10, "progressPercentage" = $11, "status" = $12, "remarks" = $13,
                 "updatedAt" = NOW()
-            WHERE id = $13
+            WHERE id = $14
             RETURNING *
-        `, finalSite, finalClient, finalAddress, finalCarpenter, finalPhone, finalStart, finalTarget, finalCompleted, finalScope, finalProg, finalStatus, finalRemarks, id);
+        `, finalSite, finalClient, finalAEName, finalAddress, finalCarpenter, finalPhone, finalStart, finalTarget, finalCompleted, finalScope, finalProg, finalStatus, finalRemarks, id);
 
         res.json(updated[0] || { message: 'Updated successfully' });
     } catch (error) {
