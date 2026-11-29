@@ -63,9 +63,12 @@ const ensureTables = async () => {
             );
         `);
 
-        // Safely ensure aeName column exists
+        // Safely ensure aeName & carpenterRecordId columns exist
         await prisma.$executeRawUnsafe(`
             ALTER TABLE "CarpenterSiteAssignment" ADD COLUMN IF NOT EXISTS "aeName" TEXT;
+        `);
+        await prisma.$executeRawUnsafe(`
+            ALTER TABLE "CarpenterSiteAssignment" ADD COLUMN IF NOT EXISTS "carpenterRecordId" INTEGER;
         `);
         tablesReady = true;
     } catch (err) {
@@ -187,7 +190,8 @@ const createAssignment = async (req, res) => {
             initialProgress,
             initialWorkDone,
             status,
-            remarks
+            remarks,
+            carpenterRecordId
         } = req.body;
 
         const unifiedName = (siteName || clientName || '').trim();
@@ -204,9 +208,9 @@ const createAssignment = async (req, res) => {
             INSERT INTO "CarpenterSiteAssignment" (
                 "siteName", "clientName", "aeName", "siteAddress", "carpenterName", "carpenterPhone",
                 "assignedById", "assignedByName", "startDate", "targetDate", "scopeOfWork",
-                "progressPercentage", "status", "remarks", "createdAt", "updatedAt"
+                "progressPercentage", "status", "remarks", "carpenterRecordId", "createdAt", "updatedAt"
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW(), NOW())
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW(), NOW())
             RETURNING *
         `, 
             unifiedName, 
@@ -222,7 +226,8 @@ const createAssignment = async (req, res) => {
             scopeOfWork || '', 
             initialProg, 
             finalStatus, 
-            remarks || ''
+            remarks || '',
+            carpenterRecordId ? parseInt(carpenterRecordId, 10) : null
         );
 
         const newAssignment = inserted[0];
@@ -269,7 +274,8 @@ const updateAssignment = async (req, res) => {
             scopeOfWork,
             progressPercentage,
             status,
-            remarks
+            remarks,
+            carpenterRecordId
         } = req.body;
 
         const existing = await prisma.$queryRawUnsafe(`SELECT * FROM "CarpenterSiteAssignment" WHERE id = $1`, id);
@@ -289,6 +295,7 @@ const updateAssignment = async (req, res) => {
         const finalTarget = targetDate ? new Date(targetDate) : cur.targetDate;
         const finalScope = scopeOfWork !== undefined ? scopeOfWork : cur.scopeOfWork;
         const finalRemarks = remarks !== undefined ? remarks : cur.remarks;
+        const finalRecordId = carpenterRecordId !== undefined ? (carpenterRecordId ? parseInt(carpenterRecordId, 10) : null) : cur.carpenterRecordId;
         let finalStatus = status !== undefined ? status : cur.status;
         let finalProg = progressPercentage !== undefined ? parseInt(progressPercentage, 10) : cur.progressPercentage;
         finalProg = Math.min(100, Math.max(0, isNaN(finalProg) ? 0 : finalProg));
@@ -304,10 +311,11 @@ const updateAssignment = async (req, res) => {
             SET "siteName" = $1, "clientName" = $2, "aeName" = $3, "siteAddress" = $4, "carpenterName" = $5,
                 "carpenterPhone" = $6, "startDate" = $7, "targetDate" = $8, "completedDate" = $9,
                 "scopeOfWork" = $10, "progressPercentage" = $11, "status" = $12, "remarks" = $13,
+                "carpenterRecordId" = $14,
                 "updatedAt" = NOW()
-            WHERE id = $14
+            WHERE id = $15
             RETURNING *
-        `, finalSite, finalClient, finalAEName, finalAddress, finalCarpenter, finalPhone, finalStart, finalTarget, finalCompleted, finalScope, finalProg, finalStatus, finalRemarks, id);
+        `, finalSite, finalClient, finalAEName, finalAddress, finalCarpenter, finalPhone, finalStart, finalTarget, finalCompleted, finalScope, finalProg, finalStatus, finalRemarks, finalRecordId, id);
 
         res.json(updated[0] || { message: 'Updated successfully' });
     } catch (error) {

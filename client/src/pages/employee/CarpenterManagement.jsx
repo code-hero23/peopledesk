@@ -29,7 +29,10 @@ import {
     IndianRupee,
     Building2,
     UserCheck,
-    FileSpreadsheet
+    FileSpreadsheet,
+    Link2,
+    ArrowUpRight,
+    ExternalLink
 } from 'lucide-react';
 import {
     getCarpenterRecords,
@@ -95,7 +98,8 @@ const CarpenterManagement = () => {
         scopeOfWork: '',
         initialProgress: 0,
         status: 'IN_PROGRESS',
-        remarks: ''
+        remarks: '',
+        carpenterRecordId: null
     });
     const [isCustomAssignAE, setIsCustomAssignAE] = useState(false);
 
@@ -259,7 +263,8 @@ const CarpenterManagement = () => {
                 scopeOfWork: assignment.scopeOfWork || '',
                 initialProgress: assignment.progressPercentage || 0,
                 status: assignment.status || 'IN_PROGRESS',
-                remarks: assignment.remarks || ''
+                remarks: assignment.remarks || '',
+                carpenterRecordId: assignment.carpenterRecordId || null
             });
         } else {
             setEditingAssignment(null);
@@ -274,7 +279,8 @@ const CarpenterManagement = () => {
                 scopeOfWork: '',
                 initialProgress: 0,
                 status: 'IN_PROGRESS',
-                remarks: ''
+                remarks: '',
+                carpenterRecordId: null
             });
         }
         setShowAssignModal(true);
@@ -302,7 +308,8 @@ const CarpenterManagement = () => {
                 scopeOfWork: assignForm.scopeOfWork,
                 initialProgress: assignForm.initialProgress,
                 status: assignForm.status,
-                remarks: assignForm.remarks
+                remarks: assignForm.remarks,
+                carpenterRecordId: assignForm.carpenterRecordId || null
             };
 
             if (editingAssignment) {
@@ -530,16 +537,24 @@ const CarpenterManagement = () => {
 
     const hubMetrics = useMemo(() => {
         let totalWO = 0;
+        let totalLeo = 0;
         let totalCS = 0;
         let totalAdvance = 0;
         let totalBalance = 0;
         let onProcessCount = 0;
 
         (carpenterRecords || []).forEach((r) => {
-            totalWO += Number(r.workOrderValue) || 0;
-            totalCS += Number(r.cookscapeRate) || 0;
-            totalAdvance += Number(r.advance) || 0;
-            totalBalance += Number(r.balance) || 0;
+            const wo = Number(r.workOrderValue) || 0;
+            const cs = Number(r.cookscapeRate) || 0;
+            const adv = Number(r.advance) || 0;
+            const leo = r.leoSirRate !== undefined ? Number(r.leoSirRate) : (wo * 0.10);
+            const bal = r.balance !== undefined ? Number(r.balance) : (cs - adv);
+
+            totalWO += wo;
+            totalLeo += leo;
+            totalCS += cs;
+            totalAdvance += adv;
+            totalBalance += bal;
             if ((r.status || '').toLowerCase().includes('process')) {
                 onProcessCount++;
             }
@@ -547,6 +562,7 @@ const CarpenterManagement = () => {
 
         return {
             totalWO,
+            totalLeo,
             totalCS,
             totalAdvance,
             totalBalance,
@@ -554,6 +570,56 @@ const CarpenterManagement = () => {
             onProcessCount
         };
     }, [carpenterRecords]);
+
+    // Original AE colored pill styling from VoucherManagement
+    const getAEPillStyle = (aeName) => {
+        const lower = (aeName || '').toLowerCase().trim();
+        if (lower === 'balaji') return 'bg-orange-100 text-orange-800 border-orange-200';
+        if (lower === 'rajesh') return 'bg-purple-100 text-purple-800 border-purple-200';
+        if (lower === 'vijay') return 'bg-cyan-100 text-cyan-800 border-cyan-200';
+        if (lower === 'naveen') return 'bg-emerald-100 text-emerald-800 border-emerald-200';
+        if (lower === 'karthik') return 'bg-indigo-100 text-indigo-800 border-indigo-200';
+        if (lower === 'suresh') return 'bg-pink-100 text-pink-800 border-pink-200';
+        return 'bg-blue-100 text-blue-800 border-blue-200';
+    };
+
+    // Helper to find connected Carpenter Hub record for an assignment
+    const findLinkedHubRecord = (assignment) => {
+        if (!assignment) return null;
+        if (assignment.carpenterRecordId) {
+            const matchById = (carpenterRecords || []).find(r => r.id === assignment.carpenterRecordId);
+            if (matchById) return matchById;
+        }
+        const aName = (assignment.siteName || assignment.clientName || '').toLowerCase().trim();
+        const aCarpenter = (assignment.carpenterName || '').toLowerCase().trim();
+        return (carpenterRecords || []).find(r => {
+            const rClient = (r.clientName || '').toLowerCase().trim();
+            const rSite = (r.siteName || '').toLowerCase().trim();
+            const rCarpenter = (r.carpenterName || '').toLowerCase().trim();
+            const nameMatch = aName && (rClient.includes(aName) || aName.includes(rClient) || rSite.includes(aName) || aName.includes(rSite));
+            const carpMatch = aCarpenter && rCarpenter && (aCarpenter.includes(rCarpenter) || rCarpenter.includes(aCarpenter));
+            return (nameMatch && carpMatch) || (nameMatch && !aCarpenter) || (carpMatch && !aName);
+        });
+    };
+
+    // Helper to find connected Assignment for a Carpenter Hub record
+    const findLinkedAssignment = (hubRecord) => {
+        if (!hubRecord) return null;
+        const matchById = (assignments || []).find(a => a.carpenterRecordId === hubRecord.id);
+        if (matchById) return matchById;
+
+        const rClient = (hubRecord.clientName || '').toLowerCase().trim();
+        const rSite = (hubRecord.siteName || '').toLowerCase().trim();
+        const rCarpenter = (hubRecord.carpenterName || '').toLowerCase().trim();
+
+        return (assignments || []).find(a => {
+            const aName = (a.siteName || a.clientName || '').toLowerCase().trim();
+            const aCarpenter = (a.carpenterName || '').toLowerCase().trim();
+            const nameMatch = (rClient && aName.includes(rClient)) || (rSite && aName.includes(rSite)) || (aName && (rClient.includes(aName) || rSite.includes(aName)));
+            const carpMatch = rCarpenter && aCarpenter && (rCarpenter.includes(aCarpenter) || aCarpenter.includes(rCarpenter));
+            return (nameMatch && carpMatch) || (nameMatch && !rCarpenter) || (carpMatch && !rClient && !rSite);
+        });
+    };
 
     const liveHubCalculations = useMemo(() => {
         const wo = parseFloat(hubFormData.workOrderValue) || 0;
@@ -836,6 +902,7 @@ const CarpenterManagement = () => {
                                         <th className="py-3.5 px-4 min-w-[140px]">Dates</th>
                                         <th className="py-3.5 px-4 min-w-[170px]">Work Progress</th>
                                         <th className="py-3.5 px-4 min-w-[240px]">Latest Work Done</th>
+                                        <th className="py-3.5 px-4 min-w-[190px]">Hub Financials</th>
                                         <th className="py-3.5 px-4 w-28">Status</th>
                                         <th className="py-3.5 px-4 min-w-[200px] text-right">Actions</th>
                                     </tr>
@@ -945,6 +1012,69 @@ const CarpenterManagement = () => {
                                                 </td>
 
                                                 <td className="py-3.5 px-4">
+                                                    {(() => {
+                                                        const hubRec = findLinkedHubRecord(item);
+                                                        if (hubRec) {
+                                                            return (
+                                                                <div className="bg-gradient-to-br from-emerald-50 to-teal-50 border border-emerald-200/90 rounded-xl p-2.5 text-xs shadow-xs space-y-1">
+                                                                    <div className="flex items-center justify-between gap-1">
+                                                                        <span className="text-[10px] font-black uppercase text-emerald-800 flex items-center gap-1">
+                                                                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                                                                            <span>Hub Linked</span>
+                                                                        </span>
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => {
+                                                                                setActiveTab('CARPENTER_HUB');
+                                                                                setHubSearchTerm(hubRec.clientName || hubRec.siteName || '');
+                                                                            }}
+                                                                            className="text-[10px] font-bold text-emerald-700 hover:text-emerald-900 underline flex items-center gap-0.5"
+                                                                            title="Open financial ledger in Carpenter Hub"
+                                                                        >
+                                                                            <span>View Hub</span>
+                                                                            <ArrowUpRight size={11} />
+                                                                        </button>
+                                                                    </div>
+                                                                    <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[11px] font-mono">
+                                                                        <div><span className="text-slate-400 font-sans text-[10px] block">WO Value</span> <strong className="text-slate-800">{formatCurrency(hubRec.workOrderValue)}</strong></div>
+                                                                        <div><span className="text-slate-400 font-sans text-[10px] block">Advance</span> <strong className="text-blue-700">{formatCurrency(hubRec.advance)}</strong></div>
+                                                                        <div><span className="text-slate-400 font-sans text-[10px] block">CS Rate</span> <strong className="text-teal-700">{formatCurrency(hubRec.cookscapeRate)}</strong></div>
+                                                                        <div><span className="text-slate-400 font-sans text-[10px] block">Balance</span> <strong className={hubRec.balance < 0 ? 'text-rose-600' : 'text-slate-800'}>{formatCurrency(hubRec.balance)}</strong></div>
+                                                                    </div>
+                                                                </div>
+                                                            );
+                                                        }
+                                                        return (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setEditingHubRecord(null);
+                                                                    setIsCustomHubAE(false);
+                                                                    setHubFormData({
+                                                                        aeName: item.aeName || '',
+                                                                        clientName: item.clientName || item.siteName || '',
+                                                                        siteName: item.siteAddress || item.siteName || '',
+                                                                        carpenterName: item.carpenterName || '',
+                                                                        workOrderValue: '',
+                                                                        cookscapeRate: '',
+                                                                        advance: '',
+                                                                        remarks: `Linked to Site Assignment #${item.id}`,
+                                                                        status: 'On process-90%'
+                                                                    });
+                                                                    setActiveTab('CARPENTER_HUB');
+                                                                    setShowHubModal(true);
+                                                                }}
+                                                                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-dashed border-amber-300 rounded-xl text-[11px] font-bold transition-all shadow-xs"
+                                                                title="Create connected Carpenter Hub record"
+                                                            >
+                                                                <Plus size={12} />
+                                                                <span>+ Add to Hub</span>
+                                                            </button>
+                                                        );
+                                                    })()}
+                                                </td>
+
+                                                <td className="py-3.5 px-4">
                                                     {renderStatusBadge(item.status)}
                                                 </td>
 
@@ -1017,50 +1147,61 @@ const CarpenterManagement = () => {
             {/* ========================================================= */}
             {activeTab === 'CARPENTER_HUB' && (
                 <div className="space-y-6">
-                    {/* Financial Metrics Cards */}
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-sm">
+                    {/* Financial Metrics Cards (Matching Original Export Sheet) */}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
+                        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">
                             <div className="flex items-center justify-between text-slate-400">
-                                <span className="text-[11px] font-bold uppercase tracking-wider">Total Work Orders</span>
-                                <FileSpreadsheet size={18} className="text-blue-500" />
+                                <span className="text-[10px] font-bold uppercase tracking-wider">Total Work Orders</span>
+                                <FileSpreadsheet size={16} className="text-blue-500" />
                             </div>
-                            <div className="text-xl sm:text-2xl font-black text-slate-800 mt-2">
+                            <div className="text-lg sm:text-xl font-black text-slate-800 mt-2 font-mono">
                                 {formatCurrency(hubMetrics.totalWO)}
                             </div>
                             <span className="text-[10px] text-slate-400 mt-0.5 block">{hubMetrics.totalCount} Total Entries</span>
                         </div>
 
-                        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-sm">
+                        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">
                             <div className="flex items-center justify-between text-slate-400">
-                                <span className="text-[11px] font-bold uppercase tracking-wider text-teal-600">Total Cookscape Rate</span>
-                                <IndianRupee size={18} className="text-teal-600" />
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-rose-500">Leo Sir (10%)</span>
+                                <TrendingUp size={16} className="text-rose-500" />
                             </div>
-                            <div className="text-xl sm:text-2xl font-black text-teal-600 mt-2">
-                                {formatCurrency(hubMetrics.totalCS)}
+                            <div className="text-lg sm:text-xl font-black text-rose-600 mt-2 font-mono">
+                                {formatCurrency(hubMetrics.totalLeo)}
                             </div>
-                            <span className="text-[10px] text-slate-400 mt-0.5 block">Approved contractor base</span>
+                            <span className="text-[10px] text-slate-400 mt-0.5 block">10% of total work orders</span>
                         </div>
 
-                        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-sm">
+                        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">
                             <div className="flex items-center justify-between text-slate-400">
-                                <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-600">Advance Paid</span>
-                                <Wallet size={18} className="text-emerald-600" />
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-teal-600">Cookscape Rate</span>
+                                <IndianRupee size={16} className="text-teal-600" />
                             </div>
-                            <div className="text-xl sm:text-2xl font-black text-emerald-600 mt-2">
+                            <div className="text-lg sm:text-xl font-black text-teal-600 mt-2 font-mono">
+                                {formatCurrency(hubMetrics.totalCS)}
+                            </div>
+                            <span className="text-[10px] text-slate-400 mt-0.5 block">Contractor rate base</span>
+                        </div>
+
+                        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">
+                            <div className="flex items-center justify-between text-slate-400">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600">Advance Paid</span>
+                                <Wallet size={16} className="text-emerald-600" />
+                            </div>
+                            <div className="text-lg sm:text-xl font-black text-emerald-600 mt-2 font-mono">
                                 {formatCurrency(hubMetrics.totalAdvance)}
                             </div>
                             <span className="text-[10px] text-slate-400 mt-0.5 block">Disbursed to carpenters</span>
                         </div>
 
-                        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-sm">
+                        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm col-span-2 sm:col-span-1">
                             <div className="flex items-center justify-between text-slate-400">
-                                <span className="text-[11px] font-bold uppercase tracking-wider text-rose-600">Balance Payable</span>
-                                <AlertCircle size={18} className="text-rose-600" />
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-rose-600">Balance Payable</span>
+                                <AlertCircle size={16} className="text-rose-600" />
                             </div>
-                            <div className="text-xl sm:text-2xl font-black text-rose-600 mt-2">
+                            <div className="text-lg sm:text-xl font-black text-rose-600 mt-2 font-mono">
                                 {formatCurrency(hubMetrics.totalBalance)}
                             </div>
-                            <span className="text-[10px] text-slate-400 mt-0.5 block">Pending release on completion</span>
+                            <span className="text-[10px] text-slate-400 mt-0.5 block">Cookscape - Advance</span>
                         </div>
                     </div>
 
@@ -1116,110 +1257,187 @@ const CarpenterManagement = () => {
                         </div>
                     </div>
 
-                    {/* Carpenter Hub Table */}
+                    {/* Carpenter Hub Table (Matching Export Sheet Fields) */}
                     <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
                         <div className="overflow-x-auto">
                             <table className="w-full text-left border-collapse text-xs">
                                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider text-[10px] font-black select-none">
                                     <tr>
-                                        <th className="py-3.5 px-4 w-12 text-center">#</th>
-                                        <th className="py-3.5 px-4 min-w-[130px]">AE Name</th>
-                                        <th className="py-3.5 px-4 min-w-[150px]">Client Name</th>
-                                        <th className="py-3.5 px-4 min-w-[150px]">Site Name</th>
-                                        <th className="py-3.5 px-4 min-w-[140px]">Carpenter</th>
-                                        <th className="py-3.5 px-4 min-w-[110px] text-right">Work Order</th>
-                                        <th className="py-3.5 px-4 min-w-[110px] text-right">CS Rate</th>
-                                        <th className="py-3.5 px-4 min-w-[100px] text-right">Advance</th>
-                                        <th className="py-3.5 px-4 min-w-[100px] text-right">Balance</th>
-                                        <th className="py-3.5 px-4 min-w-[120px]">Status</th>
-                                        <th className="py-3.5 px-4 min-w-[140px]">Remarks</th>
-                                        <th className="py-3.5 px-4 w-20 text-right">Actions</th>
+                                        <th className="py-3.5 px-3 w-10 text-center">#</th>
+                                        <th className="py-3.5 px-3 min-w-[120px]">AE Name</th>
+                                        <th className="py-3.5 px-3 min-w-[140px]">Client Name</th>
+                                        <th className="py-3.5 px-3 min-w-[140px]">Site Name</th>
+                                        <th className="py-3.5 px-3 min-w-[140px]">Carpenter</th>
+                                        <th className="py-3.5 px-3 min-w-[110px] text-right">Work Order</th>
+                                        <th className="py-3.5 px-3 min-w-[110px] text-right">Leo Sir (10%)</th>
+                                        <th className="py-3.5 px-3 min-w-[110px] text-right">CS Rate</th>
+                                        <th className="py-3.5 px-3 min-w-[100px] text-right">Advance</th>
+                                        <th className="py-3.5 px-3 min-w-[100px] text-right">Balance</th>
+                                        <th className="py-3.5 px-3 min-w-[110px]">Status</th>
+                                        <th className="py-3.5 px-3 min-w-[120px]">Remarks</th>
+                                        <th className="py-3.5 px-3 min-w-[90px]">Created</th>
+                                        <th className="py-3.5 px-3 min-w-[160px]">Assigned Site Work</th>
+                                        <th className="py-3.5 px-3 w-20 text-right">Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100">
-                                    {filteredHubRecords.map((item, index) => (
-                                        <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
-                                            <td className="py-3 px-4 text-center text-slate-400 font-mono font-bold">
-                                                {index + 1}
-                                            </td>
+                                    {filteredHubRecords.map((item, index) => {
+                                        const linkedAssign = findLinkedAssignment(item);
+                                        return (
+                                            <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
+                                                <td className="py-3 px-3 text-center text-slate-400 font-mono font-bold">
+                                                    {index + 1}
+                                                </td>
 
-                                            <td className="py-3 px-4">
-                                                <span className="font-bold text-slate-800 bg-slate-100 px-2 py-0.5 rounded-md text-[11px]">
-                                                    {item.aeName || '—'}
-                                                </span>
-                                            </td>
+                                                <td className="py-3 px-3">
+                                                    <span className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider border ${getAEPillStyle(item.aeName)}`}>
+                                                        {item.aeName || '—'}
+                                                    </span>
+                                                </td>
 
-                                            <td className="py-3 px-4 font-bold text-slate-800">
-                                                {item.clientName || '—'}
-                                            </td>
+                                                <td className="py-3 px-3 font-bold text-slate-800">
+                                                    {item.clientName || '—'}
+                                                </td>
 
-                                            <td className="py-3 px-4 font-semibold text-slate-700">
-                                                {item.siteName || '—'}
-                                            </td>
+                                                <td className="py-3 px-3 font-semibold text-slate-700">
+                                                    {item.siteName || '—'}
+                                                </td>
 
-                                            <td className="py-3 px-4">
-                                                <div className="flex items-center gap-1.5 font-bold text-slate-800">
-                                                    <HardHat size={13} className="text-amber-600 flex-shrink-0" />
-                                                    <span>{item.carpenterName || '—'}</span>
-                                                </div>
-                                            </td>
-
-                                            <td className="py-3 px-4 text-right font-mono font-bold text-slate-800">
-                                                {formatCurrency(item.workOrderValue)}
-                                            </td>
-
-                                            <td className="py-3 px-4 text-right font-mono font-bold text-teal-700">
-                                                {formatCurrency(item.cookscapeRate)}
-                                            </td>
-
-                                            <td className="py-3 px-4 text-right font-mono font-bold text-emerald-700">
-                                                {formatCurrency(item.advance)}
-                                            </td>
-
-                                            <td className="py-3 px-4 text-right font-mono font-black text-rose-600">
-                                                {formatCurrency(item.balance)}
-                                            </td>
-
-                                            <td className="py-3 px-4">
-                                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                                                    (item.status || '').toLowerCase().includes('completed')
-                                                        ? 'bg-emerald-100 text-emerald-800'
-                                                        : (item.status || '').toLowerCase().includes('hold')
-                                                        ? 'bg-rose-100 text-rose-800'
-                                                        : 'bg-blue-100 text-blue-800'
-                                                }`}>
-                                                    {item.status || 'Pending'}
-                                                </span>
-                                            </td>
-
-                                            <td className="py-3 px-4 text-[11px] text-slate-500 italic truncate max-w-xs">
-                                                {item.remarks || '—'}
-                                            </td>
-
-                                            <td className="py-3 px-4 text-right">
-                                                {canManage && (
-                                                    <div className="flex items-center justify-end gap-1">
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => handleOpenHubEdit(item)}
-                                                            className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                                                            title="Edit Record"
-                                                        >
-                                                            <Edit3 size={14} />
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => handleHubDelete(item.id)}
-                                                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                                                            title="Delete Record"
-                                                        >
-                                                            <Trash2 size={14} />
-                                                        </button>
+                                                <td className="py-3 px-3">
+                                                    <div className="flex items-center gap-1.5 font-bold text-slate-800">
+                                                        <HardHat size={13} className="text-amber-600 flex-shrink-0" />
+                                                        <span>{item.carpenterName || '—'}</span>
                                                     </div>
-                                                )}
-                                            </td>
-                                        </tr>
-                                    ))}
+                                                </td>
+
+                                                <td className="py-3 px-3 text-right font-mono font-bold text-slate-800">
+                                                    {formatCurrency(item.workOrderValue)}
+                                                </td>
+
+                                                <td className="py-3 px-3 text-right font-mono font-bold text-rose-600">
+                                                    {formatCurrency(item.leoSirRate || (item.workOrderValue * 0.10))}
+                                                </td>
+
+                                                <td className="py-3 px-3 text-right font-mono font-bold text-teal-700">
+                                                    {formatCurrency(item.cookscapeRate)}
+                                                </td>
+
+                                                <td className="py-3 px-3 text-right font-mono font-bold text-blue-700">
+                                                    {formatCurrency(item.advance)}
+                                                </td>
+
+                                                <td className="py-3 px-3 text-right font-mono font-black text-emerald-600">
+                                                    {formatCurrency(item.balance)}
+                                                </td>
+
+                                                <td className="py-3 px-3">
+                                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                                                        (item.status || '').toLowerCase().includes('completed')
+                                                            ? 'bg-emerald-100 text-emerald-800'
+                                                            : (item.status || '').toLowerCase().includes('hold')
+                                                            ? 'bg-rose-100 text-rose-800'
+                                                            : 'bg-blue-100 text-blue-800'
+                                                    }`}>
+                                                        {item.status || 'Pending'}
+                                                    </span>
+                                                </td>
+
+                                                <td className="py-3 px-3 text-[11px] text-slate-500 italic truncate max-w-[140px]" title={item.remarks || ''}>
+                                                    {item.remarks || '—'}
+                                                </td>
+
+                                                <td className="py-3 px-3 text-[11px] text-slate-400 font-medium whitespace-nowrap">
+                                                    {item.createdAt ? new Date(item.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: '2-digit' }) : '—'}
+                                                </td>
+
+                                                <td className="py-3 px-3">
+                                                    {linkedAssign ? (
+                                                        <div className="bg-blue-50/80 border border-blue-200/90 rounded-xl p-2 text-xs min-w-[140px] space-y-1">
+                                                            <div className="flex items-center justify-between gap-1">
+                                                                <span className="text-[10px] font-black uppercase text-blue-800 flex items-center gap-1">
+                                                                    <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse"></span>
+                                                                    <span>Site Active</span>
+                                                                </span>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => openDetailsModal(linkedAssign.id)}
+                                                                    className="text-[10px] font-bold text-blue-700 hover:text-blue-900 underline flex items-center gap-0.5"
+                                                                    title="View Day-by-Day Daily Logs & Site Photos"
+                                                                >
+                                                                    <span>Logs ({linkedAssign.totalLogsCount || 0})</span>
+                                                                    <Eye size={10} />
+                                                                </button>
+                                                            </div>
+                                                            <div className="space-y-1">
+                                                                <div className="flex items-center justify-between text-[11px]">
+                                                                    <span className="font-mono font-black text-slate-800">{linkedAssign.progressPercentage || 0}%</span>
+                                                                    <span className="text-[9px] font-bold text-slate-400 uppercase">{linkedAssign.status}</span>
+                                                                </div>
+                                                                <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
+                                                                    <div
+                                                                        className={`h-full ${getProgressColor(linkedAssign.progressPercentage || 0)} rounded-full`}
+                                                                        style={{ width: `${linkedAssign.progressPercentage || 0}%` }}
+                                                                    />
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    ) : (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setEditingAssignment(null);
+                                                                setIsCustomAssignAE(false);
+                                                                setAssignForm({
+                                                                    clientProjectName: item.clientName || item.siteName || '',
+                                                                    aeName: item.aeName || '',
+                                                                    siteAddress: item.siteName || '',
+                                                                    carpenterName: item.carpenterName || '',
+                                                                    carpenterPhone: '',
+                                                                    startDate: new Date().toISOString().split('T')[0],
+                                                                    targetDate: '',
+                                                                    scopeOfWork: '',
+                                                                    initialProgress: 0,
+                                                                    status: 'IN_PROGRESS',
+                                                                    remarks: `Linked to Carpenter Hub record #${item.id}`,
+                                                                    carpenterRecordId: item.id
+                                                                });
+                                                                setActiveTab('ASSIGN_SITE');
+                                                                setShowAssignModal(true);
+                                                            }}
+                                                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-800 border border-dashed border-slate-300 rounded-xl text-[11px] font-bold transition-all"
+                                                            title="Assign carpenter to site for this project"
+                                                        >
+                                                            <HardHat size={12} className="text-amber-600" />
+                                                            <span>+ Assign Site</span>
+                                                        </button>
+                                                    )}
+                                                </td>
+
+                                                <td className="py-3 px-3 text-right">
+                                                    {canManage && (
+                                                        <div className="flex items-center justify-end gap-1">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleOpenHubEdit(item)}
+                                                                className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                                                                title="Edit Record"
+                                                            >
+                                                                <Edit3 size={14} />
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleHubDelete(item.id)}
+                                                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                                                                title="Delete Record"
+                                                            >
+                                                                <Trash2 size={14} />
+                                                            </button>
+                                                        </div>
+                                                    )}
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
                                 </tbody>
                             </table>
 
@@ -1271,6 +1489,41 @@ const CarpenterManagement = () => {
                             </div>
 
                             <form onSubmit={handleAssignSubmit} className="p-6 space-y-4">
+                                {!editingAssignment && carpenterRecords && carpenterRecords.length > 0 && (
+                                    <div className="p-3 bg-amber-50/70 rounded-2xl border border-amber-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                        <div className="flex items-center gap-1.5 flex-shrink-0">
+                                            <Link2 size={15} className="text-amber-700" />
+                                            <span className="text-[11px] font-black uppercase text-amber-900">Link from Carpenter Hub:</span>
+                                        </div>
+                                        <select
+                                            onChange={(e) => {
+                                                const hubId = parseInt(e.target.value, 10);
+                                                if (!hubId) return;
+                                                const chosen = carpenterRecords.find(r => r.id === hubId);
+                                                if (chosen) {
+                                                    setAssignForm({
+                                                        ...assignForm,
+                                                        clientProjectName: chosen.clientName || chosen.siteName || '',
+                                                        siteAddress: chosen.siteName || assignForm.siteAddress || '',
+                                                        aeName: chosen.aeName || assignForm.aeName || '',
+                                                        carpenterName: chosen.carpenterName || assignForm.carpenterName || '',
+                                                        carpenterRecordId: chosen.id,
+                                                        remarks: assignForm.remarks || `Linked to Carpenter Hub record #${chosen.id}`
+                                                    });
+                                                }
+                                            }}
+                                            defaultValue=""
+                                            className="w-full sm:w-auto flex-1 px-3 py-1.5 bg-white border border-amber-200 rounded-xl text-xs font-semibold text-slate-700 outline-none"
+                                        >
+                                            <option value="">-- Choose Carpenter Hub Project to Auto-Fill --</option>
+                                            {carpenterRecords.map(r => (
+                                                <option key={r.id} value={r.id}>
+                                                    {r.clientName} - {r.siteName} ({r.carpenterName} • AE: {r.aeName || 'N/A'})
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                )}
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                                     <div>
                                         <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">
@@ -1774,6 +2027,84 @@ const CarpenterManagement = () => {
                                             )}
                                         </div>
 
+                                        {/* Connected Carpenter Hub Financial Ledger */}
+                                        {(() => {
+                                            const linkedHub = findLinkedHubRecord(activeAssignmentDetails);
+                                            if (linkedHub) {
+                                                return (
+                                                    <div className="p-4 bg-gradient-to-r from-emerald-50/90 to-teal-50/90 rounded-2xl border border-emerald-200 shadow-xs space-y-2.5">
+                                                        <div className="flex items-center justify-between">
+                                                            <div className="flex items-center gap-2">
+                                                                <Wallet size={16} className="text-emerald-700" />
+                                                                <h4 className="text-xs font-black uppercase tracking-wider text-emerald-950">Carpenter Hub Financial Ledger</h4>
+                                                            </div>
+                                                            <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                                                {linkedHub.status || 'Active'}
+                                                            </span>
+                                                        </div>
+                                                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-1 text-xs">
+                                                            <div>
+                                                                <span className="text-[10px] text-slate-400 font-bold uppercase block">Work Order</span>
+                                                                <span className="font-mono font-black text-slate-800 text-sm">{formatCurrency(linkedHub.workOrderValue)}</span>
+                                                            </div>
+                                                            <div>
+                                                                <span className="text-[10px] text-slate-400 font-bold uppercase block">Leo Sir (10%)</span>
+                                                                <span className="font-mono font-black text-rose-600 text-sm">{formatCurrency(linkedHub.leoSirRate || (linkedHub.workOrderValue * 0.10))}</span>
+                                                            </div>
+                                                            <div>
+                                                                <span className="text-[10px] text-slate-400 font-bold uppercase block">Cookscape Rate</span>
+                                                                <span className="font-mono font-black text-teal-700 text-sm">{formatCurrency(linkedHub.cookscapeRate)}</span>
+                                                            </div>
+                                                            <div>
+                                                                <span className="text-[10px] text-slate-400 font-bold uppercase block">Advance Paid</span>
+                                                                <span className="font-mono font-black text-blue-700 text-sm">{formatCurrency(linkedHub.advance)}</span>
+                                                            </div>
+                                                            <div>
+                                                                <span className="text-[10px] text-slate-400 font-bold uppercase block">Balance Payable</span>
+                                                                <span className={`font-mono font-black text-sm ${linkedHub.balance < 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
+                                                                    {formatCurrency(linkedHub.balance)}
+                                                                </span>
+                                                            </div>
+                                                        </div>
+                                                        {linkedHub.remarks && (
+                                                            <div className="text-[11px] text-slate-600 italic pt-1.5 border-t border-emerald-200/70">
+                                                                <strong>Hub Remarks:</strong> {linkedHub.remarks}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                );
+                                            }
+                                            return (
+                                                <div className="p-3.5 bg-amber-50/70 rounded-2xl border border-dashed border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                                                    <span className="text-slate-600 font-medium">No Carpenter Hub financial ledger linked to this project yet.</span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setShowDetailsModal(false);
+                                                            setEditingHubRecord(null);
+                                                            setIsCustomHubAE(false);
+                                                            setHubFormData({
+                                                                aeName: activeAssignmentDetails.aeName || '',
+                                                                clientName: activeAssignmentDetails.clientName || activeAssignmentDetails.siteName || '',
+                                                                siteName: activeAssignmentDetails.siteAddress || activeAssignmentDetails.siteName || '',
+                                                                carpenterName: activeAssignmentDetails.carpenterName || '',
+                                                                workOrderValue: '',
+                                                                cookscapeRate: '',
+                                                                advance: '',
+                                                                remarks: `Linked to Site Assignment #${activeAssignmentDetails.id}`,
+                                                                status: 'On process-90%'
+                                                            });
+                                                            setActiveTab('CARPENTER_HUB');
+                                                            setShowHubModal(true);
+                                                        }}
+                                                        className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-[11px] font-bold shadow-xs whitespace-nowrap"
+                                                    >
+                                                        + Add Financial Ledger in Hub
+                                                    </button>
+                                                </div>
+                                            );
+                                        })()}
+
                                         <div className="flex items-center justify-between pt-1">
                                             <div className="flex items-center gap-2">
                                                 <h4 className="text-sm font-black text-slate-800">Day-by-Day Work Progress</h4>
@@ -1924,6 +2255,40 @@ const CarpenterManagement = () => {
                             </div>
 
                             <form onSubmit={handleHubSubmit} className="p-6 space-y-4">
+                                {!editingHubRecord && assignments && assignments.length > 0 && (
+                                    <div className="p-3 bg-blue-50/70 rounded-2xl border border-blue-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                        <div className="flex items-center gap-1.5 flex-shrink-0">
+                                            <Link2 size={15} className="text-blue-700" />
+                                            <span className="text-[11px] font-black uppercase text-blue-900">Link from Assigned Site:</span>
+                                        </div>
+                                        <select
+                                            onChange={(e) => {
+                                                const assignId = parseInt(e.target.value, 10);
+                                                if (!assignId) return;
+                                                const chosen = assignments.find(a => a.id === assignId);
+                                                if (chosen) {
+                                                    setHubFormData({
+                                                        ...hubFormData,
+                                                        clientName: chosen.clientName || chosen.siteName || '',
+                                                        siteName: chosen.siteAddress || chosen.siteName || '',
+                                                        aeName: chosen.aeName || hubFormData.aeName || '',
+                                                        carpenterName: chosen.carpenterName || hubFormData.carpenterName || '',
+                                                        remarks: hubFormData.remarks || `Linked to Site Assignment #${chosen.id}`
+                                                    });
+                                                }
+                                            }}
+                                            defaultValue=""
+                                            className="w-full sm:w-auto flex-1 px-3 py-1.5 bg-white border border-blue-200 rounded-xl text-xs font-semibold text-slate-700 outline-none"
+                                        >
+                                            <option value="">-- Choose Assigned Site to Auto-Fill --</option>
+                                            {assignments.map(a => (
+                                                <option key={a.id} value={a.id}>
+                                                    {a.siteName || a.clientName} ({a.carpenterName} • AE: {a.aeName || 'N/A'})
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                )}
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                                     <div>
                                         <div className="flex items-center justify-between mb-1">
