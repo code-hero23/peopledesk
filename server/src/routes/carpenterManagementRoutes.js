@@ -8,14 +8,18 @@ const {
     deleteAssignment,
     addDailyWorkLog,
     deleteDailyWorkLog,
-    getStats
+    getStats,
+    importProjectDetails,
+    syncSystemProjects
 } = require('../controllers/carpenterManagementController');
 const { protect } = require('../middlewares/authMiddleware');
-const { upload } = require('../middlewares/uploadMiddleware');
+const { upload, uploadExcel } = require('../middlewares/uploadMiddleware');
 
 router.use(protect);
 
 router.get('/stats', getStats);
+router.post('/import-projects', uploadExcel.single('file'), importProjectDetails);
+router.post('/sync-system-projects', syncSystemProjects);
 
 router.route('/assignments')
     .get(getAssignments)

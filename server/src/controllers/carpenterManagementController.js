@@ -1,4 +1,6 @@
 const prisma = require('../config/prisma');
+const XLSX = require('xlsx');
+const fs = require('fs');
 
 // Helper to check for Vendor Management and Oversight access
 const isAuthorized = (user) => {
@@ -484,6 +486,230 @@ const getStats = async (req, res) => {
     }
 };
 
+// @desc    Import project details with client, value, AE and reflect in Carpenter Manager & Hub
+// @route   POST /api/carpenter-management/import-projects
+// @access  Private
+const importProjectDetails = async (req, res) => {
+    if (!isAuthorized(req.user)) {
+        return res.status(403).json({ message: 'Not authorized' });
+    }
+    await ensureTables();
+    try {
+        let rawRows = [];
+
+        if (req.file) {
+            let workbook;
+            if (req.file.buffer) {
+                workbook = XLSX.read(req.file.buffer, { type: 'buffer' });
+            } else if (req.file.path) {
+                workbook = XLSX.readFile(req.file.path);
+            }
+
+            if (!workbook || !workbook.SheetNames || workbook.SheetNames.length === 0) {
+                return res.status(400).json({ message: 'Empty or invalid Excel/CSV file' });
+            }
+
+            const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+            rawRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+
+            if (req.file.path) {
+                try { fs.unlinkSync(req.file.path); } catch (e) { }
+            }
+        } else if (Array.isArray(req.body.rows)) {
+            rawRows = req.body.rows;
+        } else {
+            return res.status(400).json({ message: 'Please provide an Excel/CSV file or rows array' });
+        }
+
+        if (!rawRows || rawRows.length === 0) {
+            return res.status(400).json({ message: 'No project rows found in uploaded file' });
+        }
+
+        const normalizeKey = (k) => String(k || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+        const imported = [];
+        const errors = [];
+
+        for (let i = 0; i < rawRows.length; i++) {
+            const raw = rawRows[i];
+            const rowNumber = i + 2;
+
+            const n = {};
+            for (const [k, v] of Object.entries(raw)) {
+                n[normalizeKey(k)] = v;
+            }
+
+            // Extract fields with smart normalization
+            const client = String(n.clientname || n.client || n.customer || n.customername || '').trim();
+            const site = String(n.sitename || n.site || n.projectname || n.project || '').trim();
+            const rawVal = n.projectvalue ?? n.value ?? n.workordervalue ?? n.workorder ?? n.wovalue ?? n.amount ?? n.ordervalue ?? 0;
+            const ae = String(n.aename || n.ae || n.manager || n.applicationengineer || n.engineer || '').trim();
+            const carpenter = String(n.carpentername || n.carpenter || n.contractor || '').trim() || 'To Be Assigned';
+            const location = String(n.siteaddress || n.address || n.location || '').trim();
+            const rawCS = n.cookscaperate ?? n.cookscape ?? n.csrate ?? null;
+            const rawAdv = n.advance ?? n.advancepaid ?? n.advanceamount ?? 0;
+            const status = String(n.status || n.projectstatus || 'On process-90%').trim();
+            const remarks = String(n.remarks || n.notes || 'Imported via project upload').trim();
+
+            const finalClient = client || site;
+            const finalSite = site || client;
+
+            if (!finalClient && !finalSite) {
+                errors.push({ row: rowNumber, error: 'Missing Client or Project Name' });
+                continue;
+            }
+
+            const parsedVal = typeof rawVal === 'number' ? rawVal : parseFloat(String(rawVal).replace(/[^0-9.-]/g, '')) || 0;
+            const leoSirRate = parsedVal * 0.10;
+            const parsedCS = rawCS !== null ? (typeof rawCS === 'number' ? rawCS : parseFloat(String(rawCS).replace(/[^0-9.-]/g, '')) || parsedVal) : parsedVal;
+            const parsedAdv = typeof rawAdv === 'number' ? rawAdv : parseFloat(String(rawAdv).replace(/[^0-9.-]/g, '')) || 0;
+            const balance = parsedCS - parsedAdv;
+
+            try {
+                // 1. Create or update CarpenterRecord in Carpenter Hub
+                const hubRecord = await prisma.carpenterRecord.create({
+                    data: {
+                        aeName: ae || 'Balaji',
+                        clientName: finalClient,
+                        siteName: finalSite,
+                        carpenterName: carpenter,
+                        workOrderValue: parsedVal,
+                        leoSirRate,
+                        cookscapeRate: parsedCS,
+                        advance: parsedAdv,
+                        balance,
+                        remarks,
+                        status
+                    }
+                });
+
+                // 2. Create CarpenterSiteAssignment in Assign Site
+                const insertedAssign = await prisma.$queryRawUnsafe(`
+                    INSERT INTO "CarpenterSiteAssignment" (
+                        "siteName", "clientName", "aeName", "siteAddress", "carpenterName", "carpenterPhone",
+                        "assignedById", "assignedByName", "startDate", "targetDate", "scopeOfWork",
+                        "progressPercentage", "status", "remarks", "carpenterRecordId", "createdAt", "updatedAt"
+                    )
+                    VALUES ($1, $2, $3, $4, $5, '', $6, $7, NOW(), NULL, 'Imported Project', 0, 'IN_PROGRESS', $8, $9, NOW(), NOW())
+                    RETURNING *
+                `, finalSite, finalClient, ae || '', location || finalSite, carpenter, req.user.id, req.user.name, remarks, hubRecord.id);
+
+                // 3. Ensure Project table also records this project
+                try {
+                    await prisma.project.create({
+                        data: {
+                            name: finalSite,
+                            clientName: finalClient,
+                            projectValue: String(parsedVal),
+                            location: location || finalSite,
+                            siteStatus: status,
+                            specialNote: remarks
+                        }
+                    });
+                } catch (pErr) {
+                    // Ignore duplicate project error
+                }
+
+                imported.push({
+                    hubRecord,
+                    assignment: insertedAssign[0]
+                });
+            } catch (rowErr) {
+                console.error(`Row ${rowNumber} import error:`, rowErr.message);
+                errors.push({ row: rowNumber, error: rowErr.message });
+            }
+        }
+
+        res.json({
+            message: `Successfully imported and reflected ${imported.length} project(s) in Carpenter Manager!`,
+            importedCount: imported.length,
+            errorCount: errors.length,
+            errors: errors.slice(0, 10)
+        });
+    } catch (error) {
+        console.error('Project upload/import error:', error);
+        res.status(500).json({ message: 'Failed to import projects', error: error.message });
+    }
+};
+
+// @desc    Sync projects from system (prisma.project) into Carpenter Manager
+// @route   POST /api/carpenter-management/sync-system-projects
+// @access  Private
+const syncSystemProjects = async (req, res) => {
+    if (!isAuthorized(req.user)) {
+        return res.status(403).json({ message: 'Not authorized' });
+    }
+    await ensureTables();
+    try {
+        const sysProjects = await prisma.project.findMany({
+            orderBy: { createdAt: 'desc' },
+            include: {
+                manager: { select: { name: true } }
+            }
+        });
+
+        const existingHub = await prisma.carpenterRecord.findMany({
+            select: { clientName: true, siteName: true }
+        });
+
+        const existingSet = new Set(
+            existingHub.map(h => `${(h.clientName || '').toLowerCase()}|${(h.siteName || '').toLowerCase()}`)
+        );
+
+        let syncedCount = 0;
+
+        for (const p of sysProjects) {
+            const client = (p.clientName || p.name || '').trim();
+            const site = (p.name || p.location || client).trim();
+            const key = `${client.toLowerCase()}|${site.toLowerCase()}`;
+
+            if (!existingSet.has(key) && (p.projectValue || p.clientName)) {
+                const val = parseFloat(String(p.projectValue || '0').replace(/[^0-9.-]/g, '')) || 0;
+                const leo = val * 0.10;
+                const aeName = p.manager?.name || 'Balaji';
+
+                const hubRecord = await prisma.carpenterRecord.create({
+                    data: {
+                        aeName,
+                        clientName: client,
+                        siteName: site,
+                        carpenterName: 'To Be Assigned',
+                        workOrderValue: val,
+                        leoSirRate: leo,
+                        cookscapeRate: val,
+                        advance: 0,
+                        balance: val,
+                        status: p.siteStatus || 'On process-90%',
+                        remarks: `Synced from System Project #${p.id}`
+                    }
+                });
+
+                await prisma.$queryRawUnsafe(`
+                    INSERT INTO "CarpenterSiteAssignment" (
+                        "siteName", "clientName", "aeName", "siteAddress", "carpenterName", "carpenterPhone",
+                        "assignedById", "assignedByName", "startDate", "targetDate", "scopeOfWork",
+                        "progressPercentage", "status", "remarks", "carpenterRecordId", "createdAt", "updatedAt"
+                    )
+                    VALUES ($1, $2, $3, $4, 'To Be Assigned', '', $5, $6, NOW(), NULL, 'System Project Sync', 0, 'IN_PROGRESS', $7, $8, NOW(), NOW())
+                `, site, client, aeName, p.location || site, req.user.id, req.user.name, `Synced from System Project #${p.id}`, hubRecord.id);
+
+                existingSet.add(key);
+                syncedCount++;
+            }
+        }
+
+        res.json({
+            message: syncedCount > 0 
+                ? `Successfully synced ${syncedCount} system project(s) into Carpenter Manager!`
+                : 'All system projects are already reflected in Carpenter Manager.',
+            syncedCount
+        });
+    } catch (error) {
+        console.error('Sync system projects error:', error);
+        res.status(500).json({ message: 'Failed to sync projects', error: error.message });
+    }
+};
+
 module.exports = {
     getAssignments,
     getAssignmentById,
@@ -492,5 +718,7 @@ module.exports = {
     deleteAssignment,
     addDailyWorkLog,
     deleteDailyWorkLog,
-    getStats
+    getStats,
+    importProjectDetails,
+    syncSystemProjects
 };

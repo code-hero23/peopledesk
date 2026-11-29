@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { motion, AnimatePresence } from 'framer-motion';
 import axios from 'axios';
+import * as XLSX from 'xlsx';
 import { toast } from 'react-toastify';
 import {
     Hammer,
@@ -32,7 +33,11 @@ import {
     FileSpreadsheet,
     Link2,
     ArrowUpRight,
-    ExternalLink
+    ExternalLink,
+    UploadCloud,
+    FolderSync,
+    Check,
+    Sparkles
 } from 'lucide-react';
 import {
     getCarpenterRecords,
@@ -133,6 +138,18 @@ const CarpenterManagement = () => {
     const [activeLightboxImg, setActiveLightboxImg] = useState(null);
 
     // ==========================================
+    // SYSTEM PROJECTS & EXCEL IMPORT STATE
+    // ==========================================
+    const [systemProjects, setSystemProjects] = useState([]);
+    const [showUploadProjectModal, setShowUploadProjectModal] = useState(false);
+    const [uploadFile, setUploadFile] = useState(null);
+    const [previewRows, setPreviewRows] = useState([]);
+    const [isUploadingProjects, setIsUploadingProjects] = useState(false);
+    const [isSyncingProjects, setIsSyncingProjects] = useState(false);
+    const [uploadDragActive, setUploadDragActive] = useState(false);
+    const [uploadErrorMsg, setUploadErrorMsg] = useState('');
+
+    // ==========================================
     // TAB 2: CARPENTER HUB (FINANCIAL & WORK ORDERS)
     // ==========================================
     const {
@@ -186,6 +203,17 @@ const CarpenterManagement = () => {
         }
     };
 
+    // Fetch system projects
+    const fetchSystemProjects = async () => {
+        try {
+            const res = await axios.get(`${baseUrl}/projects`, authHeaders);
+            const projs = Array.isArray(res.data) ? res.data : (res.data?.projects || []);
+            setSystemProjects(projs);
+        } catch (err) {
+            console.warn('Could not fetch system projects:', err.message);
+        }
+    };
+
     // Fetch Site Assignments Data
     const fetchSiteAssignments = async () => {
         setLoadingAssignments(true);
@@ -215,6 +243,7 @@ const CarpenterManagement = () => {
             fetchSiteAssignments();
             dispatch(getCarpenterRecords());
             fetchAEList();
+            fetchSystemProjects();
         }
         return () => {
             dispatch(resetCarpenter());
@@ -728,6 +757,192 @@ const CarpenterManagement = () => {
         }).format(val || 0);
     };
 
+    // ==========================================
+    // PROJECT EXCEL IMPORT & SYNC HANDLERS
+    // ==========================================
+    const handleParseExcelFile = (file) => {
+        if (!file) return;
+        setUploadErrorMsg('');
+        setUploadFile(file);
+
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            try {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, { type: 'array' });
+                if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
+                    setUploadErrorMsg('No sheets found in the uploaded file');
+                    return;
+                }
+                const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                const rawJson = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+
+                if (!rawJson || rawJson.length === 0) {
+                    setUploadErrorMsg('Uploaded sheet is empty. Please add rows with Client Name, Project Name, and Project Value.');
+                    return;
+                }
+
+                const normalizeKey = (k) => String(k || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+                const parsed = rawJson.map((row, idx) => {
+                    const n = {};
+                    for (const [k, v] of Object.entries(row)) {
+                        n[normalizeKey(k)] = v;
+                    }
+                    const client = String(n.clientname || n.client || n.customer || n.customername || '').trim();
+                    const site = String(n.sitename || n.site || n.projectname || n.project || '').trim();
+                    const rawVal = n.projectvalue ?? n.value ?? n.workordervalue ?? n.workorder ?? n.wovalue ?? n.amount ?? n.ordervalue ?? 0;
+                    const ae = String(n.aename || n.ae || n.manager || n.applicationengineer || n.engineer || '').trim();
+                    const carpenter = String(n.carpentername || n.carpenter || n.contractor || '').trim() || 'To Be Assigned';
+                    const location = String(n.siteaddress || n.address || n.location || '').trim();
+                    const status = String(n.status || n.projectstatus || 'On process-90%').trim();
+                    const remarks = String(n.remarks || n.notes || 'Imported via project upload').trim();
+
+                    const finalClient = client || site;
+                    const finalSite = site || client;
+                    const valNum = typeof rawVal === 'number' ? rawVal : parseFloat(String(rawVal).replace(/[^0-9.-]/g, '')) || 0;
+
+                    return {
+                        id: idx + 1,
+                        clientName: finalClient,
+                        siteName: finalSite,
+                        projectValue: valNum,
+                        leoSirRate: valNum * 0.10,
+                        aeName: ae || 'Balaji',
+                        carpenterName: carpenter,
+                        location: location || finalSite,
+                        status: status || 'On process-90%',
+                        remarks,
+                        isValid: Boolean(finalClient || finalSite)
+                    };
+                });
+
+                setPreviewRows(parsed);
+            } catch (err) {
+                console.error('File parse error:', err);
+                setUploadErrorMsg('Failed to parse Excel/CSV file: ' + err.message);
+            }
+        };
+        reader.readAsArrayBuffer(file);
+    };
+
+    const handleImportProjectsSubmit = async () => {
+        if (!uploadFile && (!previewRows || previewRows.length === 0)) {
+            toast.error('Please choose an Excel or CSV file first');
+            return;
+        }
+
+        setIsUploadingProjects(true);
+        try {
+            let res;
+            if (uploadFile) {
+                const formData = new FormData();
+                formData.append('file', uploadFile);
+                res = await axios.post(`${baseUrl}/carpenter-management/import-projects`, formData, {
+                    headers: {
+                        ...authHeaders.headers,
+                        'Content-Type': 'multipart/form-data'
+                    }
+                });
+            } else {
+                res = await axios.post(`${baseUrl}/carpenter-management/import-projects`, { rows: previewRows }, authHeaders);
+            }
+
+            toast.success(res.data?.message || 'Projects successfully imported and reflected in Carpenter Manager!');
+            setShowUploadProjectModal(false);
+            setUploadFile(null);
+            setPreviewRows([]);
+            fetchSiteAssignments();
+            dispatch(getCarpenterRecords());
+            fetchSystemProjects();
+        } catch (err) {
+            console.error('Import projects failed:', err);
+            toast.error(err.response?.data?.message || 'Failed to import project details');
+        } finally {
+            setIsUploadingProjects(false);
+        }
+    };
+
+    const handleSyncSystemProjects = async () => {
+        setIsSyncingProjects(true);
+        try {
+            const res = await axios.post(`${baseUrl}/carpenter-management/sync-system-projects`, {}, authHeaders);
+            toast.success(res.data?.message || 'System projects synchronized successfully!');
+            fetchSiteAssignments();
+            dispatch(getCarpenterRecords());
+            fetchSystemProjects();
+        } catch (err) {
+            console.error('Sync failed:', err);
+            toast.error(err.response?.data?.message || 'Failed to sync system projects');
+        } finally {
+            setIsSyncingProjects(false);
+        }
+    };
+
+    const handleDownloadSampleTemplate = () => {
+        try {
+            const sampleData = [
+                {
+                    'Client Name': 'Rajesh Sharma',
+                    'Project Name': 'Villa 402 Palm Meadows',
+                    'Project Value': 450000,
+                    'AE Name': 'Balaji',
+                    'Carpenter Name': 'Suresh Kumar',
+                    'Site Address': 'ECR Chennai',
+                    'Status': 'On process-90%',
+                    'Remarks': 'Kitchen & Wardrobe woodwork'
+                },
+                {
+                    'Client Name': 'Priya Sundaram',
+                    'Project Name': 'Horizon Heights Flat 8B',
+                    'Project Value': 320000,
+                    'AE Name': 'Karthik',
+                    'Carpenter Name': 'To Be Assigned',
+                    'Site Address': 'OMR Chennai',
+                    'Status': 'On process-50%',
+                    'Remarks': 'Full interior woodwork'
+                },
+                {
+                    'Client Name': 'Arun Enterprises',
+                    'Project Name': 'Commercial Office 3rd Floor',
+                    'Project Value': 680000,
+                    'AE Name': 'Prabu',
+                    'Carpenter Name': 'Murugan',
+                    'Site Address': 'Guindy Industrial Estate',
+                    'Status': 'Pending',
+                    'Remarks': 'Awaiting layout drawings'
+                }
+            ];
+
+            const worksheet = XLSX.utils.json_to_sheet(sampleData);
+            worksheet['!cols'] = [
+                { wch: 22 },
+                { wch: 28 },
+                { wch: 16 },
+                { wch: 16 },
+                { wch: 20 },
+                { wch: 24 },
+                { wch: 18 },
+                { wch: 30 }
+            ];
+            const workbook = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(workbook, worksheet, 'Projects');
+            XLSX.writeFile(workbook, 'Carpenter_Project_Import_Template.xlsx');
+            toast.success('Sample project template downloaded!');
+        } catch (err) {
+            console.error('Template download error:', err);
+            toast.error('Could not generate sample template: ' + err.message);
+        }
+    };
+
+    const previewMetrics = useMemo(() => {
+        const totalRows = previewRows.length;
+        const validRows = previewRows.filter(r => r.isValid).length;
+        const totalValue = previewRows.reduce((acc, r) => acc + (r.projectValue || 0), 0);
+        const totalLeoRate = totalValue * 0.10;
+        return { totalRows, validRows, totalValue, totalLeoRate };
+    }, [previewRows]);
+
     return (
         <div className="min-h-screen bg-slate-50/60 p-4 sm:p-6 lg:p-8 space-y-6">
             {/* Top Banner */}
@@ -751,28 +966,59 @@ const CarpenterManagement = () => {
                     </div>
                 </div>
 
-                <div className="flex items-center gap-2.5">
+                <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
                     <button
                         type="button"
                         onClick={() => {
                             if (activeTab === 'ASSIGN_SITE') fetchSiteAssignments();
                             else dispatch(getCarpenterRecords());
+                            fetchSystemProjects();
                         }}
-                        title="Refresh"
+                        title="Refresh Data"
                         className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition-colors"
                     >
                         <RefreshCw size={16} className={loadingAssignments || carpenterLoading ? 'animate-spin' : ''} />
                     </button>
+
+                    {canManage && (
+                        <>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setUploadFile(null);
+                                    setPreviewRows([]);
+                                    setUploadErrorMsg('');
+                                    setShowUploadProjectModal(true);
+                                }}
+                                className="flex items-center gap-2 px-3.5 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/90 rounded-xl text-xs sm:text-sm font-bold shadow-sm transition-all hover:scale-[1.02] active:scale-[0.98]"
+                                title="Upload Excel/CSV sheet with client, project, and value to reflect in Carpenter Hub & Assign Site"
+                            >
+                                <UploadCloud size={16} className="text-emerald-600" />
+                                <span>Upload Project Sheet</span>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={handleSyncSystemProjects}
+                                disabled={isSyncingProjects}
+                                className="hidden md:flex items-center gap-2 px-3 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs sm:text-sm font-bold transition-all disabled:opacity-50"
+                                title="Sync existing projects from system into Carpenter Manager"
+                            >
+                                <FolderSync size={16} className={isSyncingProjects ? 'animate-spin text-amber-600' : 'text-slate-600'} />
+                                <span>Sync Projects</span>
+                            </button>
+                        </>
+                    )}
 
                     {activeTab === 'ASSIGN_SITE' ? (
                         canManage && (
                             <button
                                 type="button"
                                 onClick={() => handleOpenAssignModal()}
-                                className="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-700 hover:to-amber-600 text-white text-xs sm:text-sm font-bold rounded-xl shadow-md shadow-amber-500/25 transition-all hover:scale-[1.02] active:scale-[0.98]"
+                                className="flex items-center gap-2 px-4 sm:px-5 py-2.5 bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-700 hover:to-amber-600 text-white text-xs sm:text-sm font-bold rounded-xl shadow-md shadow-amber-500/25 transition-all hover:scale-[1.02] active:scale-[0.98]"
                             >
                                 <Plus size={16} />
-                                <span>Assign Carpenter to Site</span>
+                                <span>Assign Site</span>
                             </button>
                         )
                     ) : (
@@ -780,10 +1026,10 @@ const CarpenterManagement = () => {
                             <button
                                 type="button"
                                 onClick={handleOpenHubAdd}
-                                className="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-700 hover:to-amber-600 text-white text-xs sm:text-sm font-bold rounded-xl shadow-md shadow-amber-500/25 transition-all hover:scale-[1.02] active:scale-[0.98]"
+                                className="flex items-center gap-2 px-4 sm:px-5 py-2.5 bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-700 hover:to-amber-600 text-white text-xs sm:text-sm font-bold rounded-xl shadow-md shadow-amber-500/25 transition-all hover:scale-[1.02] active:scale-[0.98]"
                             >
                                 <Plus size={16} />
-                                <span>Add Carpenter Record</span>
+                                <span>Add Record</span>
                             </button>
                         )
                     )}
@@ -1489,39 +1735,83 @@ const CarpenterManagement = () => {
                             </div>
 
                             <form onSubmit={handleAssignSubmit} className="p-6 space-y-4">
-                                {!editingAssignment && carpenterRecords && carpenterRecords.length > 0 && (
-                                    <div className="p-3 bg-amber-50/70 rounded-2xl border border-amber-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                                        <div className="flex items-center gap-1.5 flex-shrink-0">
-                                            <Link2 size={15} className="text-amber-700" />
-                                            <span className="text-[11px] font-black uppercase text-amber-900">Link from Carpenter Hub:</span>
-                                        </div>
-                                        <select
-                                            onChange={(e) => {
-                                                const hubId = parseInt(e.target.value, 10);
-                                                if (!hubId) return;
-                                                const chosen = carpenterRecords.find(r => r.id === hubId);
-                                                if (chosen) {
-                                                    setAssignForm({
-                                                        ...assignForm,
-                                                        clientProjectName: chosen.clientName || chosen.siteName || '',
-                                                        siteAddress: chosen.siteName || assignForm.siteAddress || '',
-                                                        aeName: chosen.aeName || assignForm.aeName || '',
-                                                        carpenterName: chosen.carpenterName || assignForm.carpenterName || '',
-                                                        carpenterRecordId: chosen.id,
-                                                        remarks: assignForm.remarks || `Linked to Carpenter Hub record #${chosen.id}`
-                                                    });
-                                                }
-                                            }}
-                                            defaultValue=""
-                                            className="w-full sm:w-auto flex-1 px-3 py-1.5 bg-white border border-amber-200 rounded-xl text-xs font-semibold text-slate-700 outline-none"
-                                        >
-                                            <option value="">-- Choose Carpenter Hub Project to Auto-Fill --</option>
-                                            {carpenterRecords.map(r => (
-                                                <option key={r.id} value={r.id}>
-                                                    {r.clientName} - {r.siteName} ({r.carpenterName} • AE: {r.aeName || 'N/A'})
-                                                </option>
-                                            ))}
-                                        </select>
+                                {!editingAssignment && (
+                                    <div className="space-y-2">
+                                        {carpenterRecords && carpenterRecords.length > 0 && (
+                                            <div className="p-2.5 bg-amber-50/70 rounded-2xl border border-amber-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                                <div className="flex items-center gap-1.5 flex-shrink-0">
+                                                    <Link2 size={14} className="text-amber-700" />
+                                                    <span className="text-[10px] font-black uppercase text-amber-900">Auto-fill from Hub:</span>
+                                                </div>
+                                                <select
+                                                    onChange={(e) => {
+                                                        const hubId = parseInt(e.target.value, 10);
+                                                        if (!hubId) return;
+                                                        const chosen = carpenterRecords.find(r => r.id === hubId);
+                                                        if (chosen) {
+                                                            setAssignForm({
+                                                                ...assignForm,
+                                                                clientProjectName: chosen.clientName || chosen.siteName || '',
+                                                                siteAddress: chosen.siteName || assignForm.siteAddress || '',
+                                                                aeName: chosen.aeName || assignForm.aeName || '',
+                                                                carpenterName: chosen.carpenterName || assignForm.carpenterName || '',
+                                                                carpenterRecordId: chosen.id,
+                                                                remarks: assignForm.remarks || `Linked to Carpenter Hub record #${chosen.id}`
+                                                            });
+                                                        }
+                                                    }}
+                                                    defaultValue=""
+                                                    className="w-full sm:w-auto flex-1 px-2.5 py-1.5 bg-white border border-amber-200 rounded-xl text-xs font-semibold text-slate-700 outline-none"
+                                                >
+                                                    <option value="">-- Choose Carpenter Hub Project --</option>
+                                                    {carpenterRecords.map(r => (
+                                                        <option key={r.id} value={r.id}>
+                                                            {r.clientName} - {r.siteName} ({r.carpenterName} • AE: {r.aeName || 'N/A'})
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                        )}
+
+                                        {systemProjects && systemProjects.length > 0 && (
+                                            <div className="p-2.5 bg-blue-50/70 rounded-2xl border border-blue-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                                <div className="flex items-center gap-1.5 flex-shrink-0">
+                                                    <Building2 size={14} className="text-blue-700" />
+                                                    <span className="text-[10px] font-black uppercase text-blue-900">Auto-fill from Projects:</span>
+                                                </div>
+                                                <select
+                                                    onChange={(e) => {
+                                                        const projId = parseInt(e.target.value, 10);
+                                                        if (!projId) return;
+                                                        const chosen = systemProjects.find(p => p.id === projId);
+                                                        if (chosen) {
+                                                            const name = chosen.clientName || chosen.name || '';
+                                                            const matchedHub = carpenterRecords.find(r =>
+                                                                (r.clientName && r.clientName.toLowerCase() === name.toLowerCase()) ||
+                                                                (r.siteName && r.siteName.toLowerCase() === (chosen.name || '').toLowerCase())
+                                                            );
+                                                            setAssignForm({
+                                                                ...assignForm,
+                                                                clientProjectName: name,
+                                                                siteAddress: chosen.location || chosen.name || assignForm.siteAddress || '',
+                                                                aeName: chosen.manager?.name || assignForm.aeName || '',
+                                                                carpenterRecordId: matchedHub ? matchedHub.id : assignForm.carpenterRecordId,
+                                                                remarks: assignForm.remarks || `Linked to System Project #${chosen.id} (Val: ₹${chosen.projectValue || 0})`
+                                                            });
+                                                        }
+                                                    }}
+                                                    defaultValue=""
+                                                    className="w-full sm:w-auto flex-1 px-2.5 py-1.5 bg-white border border-blue-200 rounded-xl text-xs font-semibold text-slate-700 outline-none"
+                                                >
+                                                    <option value="">-- Choose System Project --</option>
+                                                    {systemProjects.map(p => (
+                                                        <option key={p.id} value={p.id}>
+                                                            {p.clientName ? `${p.clientName} - ` : ''}{p.name} {p.projectValue ? `(₹${p.projectValue})` : ''} • AE: {p.manager?.name || 'N/A'}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                        )}
                                     </div>
                                 )}
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -2255,38 +2545,79 @@ const CarpenterManagement = () => {
                             </div>
 
                             <form onSubmit={handleHubSubmit} className="p-6 space-y-4">
-                                {!editingHubRecord && assignments && assignments.length > 0 && (
-                                    <div className="p-3 bg-blue-50/70 rounded-2xl border border-blue-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                                        <div className="flex items-center gap-1.5 flex-shrink-0">
-                                            <Link2 size={15} className="text-blue-700" />
-                                            <span className="text-[11px] font-black uppercase text-blue-900">Link from Assigned Site:</span>
-                                        </div>
-                                        <select
-                                            onChange={(e) => {
-                                                const assignId = parseInt(e.target.value, 10);
-                                                if (!assignId) return;
-                                                const chosen = assignments.find(a => a.id === assignId);
-                                                if (chosen) {
-                                                    setHubFormData({
-                                                        ...hubFormData,
-                                                        clientName: chosen.clientName || chosen.siteName || '',
-                                                        siteName: chosen.siteAddress || chosen.siteName || '',
-                                                        aeName: chosen.aeName || hubFormData.aeName || '',
-                                                        carpenterName: chosen.carpenterName || hubFormData.carpenterName || '',
-                                                        remarks: hubFormData.remarks || `Linked to Site Assignment #${chosen.id}`
-                                                    });
-                                                }
-                                            }}
-                                            defaultValue=""
-                                            className="w-full sm:w-auto flex-1 px-3 py-1.5 bg-white border border-blue-200 rounded-xl text-xs font-semibold text-slate-700 outline-none"
-                                        >
-                                            <option value="">-- Choose Assigned Site to Auto-Fill --</option>
-                                            {assignments.map(a => (
-                                                <option key={a.id} value={a.id}>
-                                                    {a.siteName || a.clientName} ({a.carpenterName} • AE: {a.aeName || 'N/A'})
-                                                </option>
-                                            ))}
-                                        </select>
+                                {!editingHubRecord && (
+                                    <div className="space-y-2">
+                                        {assignments && assignments.length > 0 && (
+                                            <div className="p-2.5 bg-blue-50/70 rounded-2xl border border-blue-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                                <div className="flex items-center gap-1.5 flex-shrink-0">
+                                                    <Link2 size={14} className="text-blue-700" />
+                                                    <span className="text-[10px] font-black uppercase text-blue-900">Auto-fill from Site:</span>
+                                                </div>
+                                                <select
+                                                    onChange={(e) => {
+                                                        const assignId = parseInt(e.target.value, 10);
+                                                        if (!assignId) return;
+                                                        const chosen = assignments.find(a => a.id === assignId);
+                                                        if (chosen) {
+                                                            setHubFormData({
+                                                                ...hubFormData,
+                                                                clientName: chosen.clientName || chosen.siteName || '',
+                                                                siteName: chosen.siteAddress || chosen.siteName || '',
+                                                                aeName: chosen.aeName || hubFormData.aeName || '',
+                                                                carpenterName: chosen.carpenterName || hubFormData.carpenterName || '',
+                                                                remarks: hubFormData.remarks || `Linked to Site Assignment #${chosen.id}`
+                                                            });
+                                                        }
+                                                    }}
+                                                    defaultValue=""
+                                                    className="w-full sm:w-auto flex-1 px-2.5 py-1.5 bg-white border border-blue-200 rounded-xl text-xs font-semibold text-slate-700 outline-none"
+                                                >
+                                                    <option value="">-- Choose Assigned Site to Auto-Fill --</option>
+                                                    {assignments.map(a => (
+                                                        <option key={a.id} value={a.id}>
+                                                            {a.siteName || a.clientName} ({a.carpenterName} • AE: {a.aeName || 'N/A'})
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                        )}
+
+                                        {systemProjects && systemProjects.length > 0 && (
+                                            <div className="p-2.5 bg-emerald-50/70 rounded-2xl border border-emerald-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                                <div className="flex items-center gap-1.5 flex-shrink-0">
+                                                    <Building2 size={14} className="text-emerald-700" />
+                                                    <span className="text-[10px] font-black uppercase text-emerald-900">Auto-fill from Projects:</span>
+                                                </div>
+                                                <select
+                                                    onChange={(e) => {
+                                                        const projId = parseInt(e.target.value, 10);
+                                                        if (!projId) return;
+                                                        const chosen = systemProjects.find(p => p.id === projId);
+                                                        if (chosen) {
+                                                            const val = parseFloat(String(chosen.projectValue || 0).replace(/[^0-9.-]/g, '')) || '';
+                                                            setHubFormData({
+                                                                ...hubFormData,
+                                                                clientName: chosen.clientName || chosen.name || '',
+                                                                siteName: chosen.name || chosen.location || chosen.clientName || '',
+                                                                aeName: chosen.manager?.name || hubFormData.aeName || '',
+                                                                workOrderValue: val,
+                                                                cookscapeRate: val,
+                                                                remarks: hubFormData.remarks || `Synced from System Project #${chosen.id}`
+                                                            });
+                                                        }
+                                                    }}
+                                                    defaultValue=""
+                                                    className="w-full sm:w-auto flex-1 px-2.5 py-1.5 bg-white border border-emerald-200 rounded-xl text-xs font-semibold text-slate-700 outline-none"
+                                                >
+                                                    <option value="">-- Choose System Project to Auto-Fill --</option>
+                                                    {systemProjects.map(p => (
+                                                        <option key={p.id} value={p.id}>
+                                                            {p.clientName ? `${p.clientName} - ` : ''}{p.name} {p.projectValue ? `(₹${p.projectValue})` : ''} • AE: {p.manager?.name || 'N/A'}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                        )}
                                     </div>
                                 )}
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -2463,6 +2794,273 @@ const CarpenterManagement = () => {
                                     </button>
                                 </div>
                             </form>
+                        </motion.div>
+                    </div>
+                )}
+            </AnimatePresence>
+
+            {/* ========================================================= */}
+            {/* MODAL 5: UPLOAD PROJECT DETAILS SHEET (EXCEL / CSV)       */}
+            {/* ========================================================= */}
+            <AnimatePresence>
+                {showUploadProjectModal && (
+                    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
+                        <motion.div
+                            initial={{ opacity: 0, scale: 0.95 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            exit={{ opacity: 0, scale: 0.95 }}
+                            className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-3xl overflow-hidden my-8"
+                        >
+                            {/* Modal Header */}
+                            <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 text-white">
+                                <div className="flex items-center gap-3">
+                                    <div className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center shadow-inner">
+                                        <UploadCloud size={20} className="text-white" />
+                                    </div>
+                                    <div>
+                                        <div className="flex items-center gap-2">
+                                            <h3 className="font-black text-base sm:text-lg">Upload Project Details Sheet</h3>
+                                            <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-white/20 text-white border border-white/30">
+                                                Excel / CSV
+                                            </span>
+                                        </div>
+                                        <p className="text-xs text-emerald-100">
+                                            Upload client & project values to reflect instantly across Carpenter Hub and Assign Site
+                                        </p>
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setShowUploadProjectModal(false);
+                                        setUploadFile(null);
+                                        setPreviewRows([]);
+                                        setUploadErrorMsg('');
+                                    }}
+                                    className="p-2 text-white/80 hover:text-white rounded-xl hover:bg-white/10 transition-colors"
+                                >
+                                    <X size={18} />
+                                </button>
+                            </div>
+
+                            <div className="p-6 space-y-5 max-h-[75vh] overflow-y-auto">
+                                {/* Instructions & Template Download Bar */}
+                                <div className="p-4 bg-emerald-50/70 border border-emerald-200/80 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    <div className="flex items-start gap-2.5">
+                                        <Sparkles size={18} className="text-emerald-700 flex-shrink-0 mt-0.5" />
+                                        <div className="text-xs text-emerald-900 leading-relaxed">
+                                            <span className="font-bold">Supported Columns: </span>
+                                            <code className="bg-emerald-100 px-1 py-0.5 rounded text-[11px] font-mono">Client Name</code>,{' '}
+                                            <code className="bg-emerald-100 px-1 py-0.5 rounded text-[11px] font-mono">Project Name</code>,{' '}
+                                            <code className="bg-emerald-100 px-1 py-0.5 rounded text-[11px] font-mono">Project Value / Work Order Value</code>,{' '}
+                                            <code className="bg-emerald-100 px-1 py-0.5 rounded text-[11px] font-mono">AE Name</code>,{' '}
+                                            <code className="bg-emerald-100 px-1 py-0.5 rounded text-[11px] font-mono">Site Address</code>,{' '}
+                                            <code className="bg-emerald-100 px-1 py-0.5 rounded text-[11px] font-mono">Status</code>.
+                                        </div>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={handleDownloadSampleTemplate}
+                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-xl text-xs font-bold shadow-sm transition-all flex-shrink-0"
+                                    >
+                                        <Download size={13} />
+                                        <span>Download Sample Template</span>
+                                    </button>
+                                </div>
+
+                                {/* Drag & Drop Dropzone */}
+                                <div
+                                    onDragOver={(e) => { e.preventDefault(); setUploadDragActive(true); }}
+                                    onDragLeave={() => setUploadDragActive(false)}
+                                    onDrop={(e) => {
+                                        e.preventDefault();
+                                        setUploadDragActive(false);
+                                        const droppedFile = e.dataTransfer.files?.[0];
+                                        if (droppedFile) handleParseExcelFile(droppedFile);
+                                    }}
+                                    className={`relative border-2 border-dashed rounded-3xl p-6 text-center transition-all cursor-pointer ${
+                                        uploadDragActive
+                                            ? 'border-emerald-500 bg-emerald-50/50 scale-[1.01]'
+                                            : uploadFile
+                                            ? 'border-emerald-300 bg-emerald-50/30'
+                                            : 'border-slate-300 hover:border-emerald-400 bg-slate-50/50 hover:bg-emerald-50/20'
+                                    }`}
+                                >
+                                    <input
+                                        type="file"
+                                        accept=".xlsx, .xls, .csv"
+                                        onChange={(e) => {
+                                            const file = e.target.files?.[0];
+                                            if (file) handleParseExcelFile(file);
+                                        }}
+                                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                                    />
+                                    <div className="flex flex-col items-center justify-center space-y-2 pointer-events-none">
+                                        <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                                            {uploadFile ? <CheckCircle2 size={24} className="text-emerald-600" /> : <FileSpreadsheet size={24} />}
+                                        </div>
+                                        {uploadFile ? (
+                                            <div>
+                                                <p className="text-sm font-black text-slate-800">{uploadFile.name}</p>
+                                                <p className="text-xs text-slate-400">
+                                                    {(uploadFile.size / 1024).toFixed(1)} KB • {previewRows.length} row(s) detected • Click or drag to change
+                                                </p>
+                                            </div>
+                                        ) : (
+                                            <div>
+                                                <p className="text-sm font-black text-slate-700">
+                                                    Drag and drop your Excel (.xlsx, .xls) or CSV file here
+                                                </p>
+                                                <p className="text-xs text-slate-400 mt-0.5">
+                                                    Or click to browse your computer
+                                                </p>
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+
+                                {/* Error Banner */}
+                                {uploadErrorMsg && (
+                                    <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-center gap-2 text-rose-700 text-xs font-semibold">
+                                        <AlertCircle size={16} className="flex-shrink-0" />
+                                        <span>{uploadErrorMsg}</span>
+                                    </div>
+                                )}
+
+                                {/* Parsed Summary & Preview */}
+                                {previewRows.length > 0 && (
+                                    <div className="space-y-4">
+                                        {/* Summary Cards */}
+                                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                            <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl">
+                                                <span className="text-[10px] font-black uppercase text-slate-400 block">Total Projects</span>
+                                                <div className="flex items-baseline gap-1 mt-0.5">
+                                                    <span className="text-xl font-black text-slate-800">{previewMetrics.totalRows}</span>
+                                                    <span className="text-[11px] font-bold text-emerald-600">({previewMetrics.validRows} valid)</span>
+                                                </div>
+                                            </div>
+
+                                            <div className="p-3 bg-emerald-50/70 border border-emerald-200/80 rounded-2xl">
+                                                <span className="text-[10px] font-black uppercase text-emerald-700 block">Total Work Order Value</span>
+                                                <span className="text-xl font-black text-emerald-800 mt-0.5 block font-mono">
+                                                    {formatCurrency(previewMetrics.totalValue)}
+                                                </span>
+                                            </div>
+
+                                            <div className="p-3 bg-teal-50/70 border border-teal-200/80 rounded-2xl">
+                                                <span className="text-[10px] font-black uppercase text-teal-700 block">Leo Sir Rate (10%)</span>
+                                                <span className="text-xl font-black text-teal-800 mt-0.5 block font-mono">
+                                                    {formatCurrency(previewMetrics.totalLeoRate)}
+                                                </span>
+                                            </div>
+                                        </div>
+
+                                        {/* Preview Table */}
+                                        <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-sm">
+                                            <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                                                <span className="text-[11px] font-black uppercase text-slate-600 tracking-wider">
+                                                    Sheet Preview (Showing {Math.min(previewRows.length, 10)} of {previewRows.length} rows)
+                                                </span>
+                                                <span className="text-[11px] text-slate-400">
+                                                    Auto-calculates Leo 10% & CS Rate
+                                                </span>
+                                            </div>
+
+                                            <div className="max-h-60 overflow-y-auto">
+                                                <table className="w-full text-left border-collapse text-xs">
+                                                    <thead>
+                                                        <tr className="bg-slate-100/70 text-[10px] uppercase font-black text-slate-500 border-b border-slate-200">
+                                                            <th className="py-2 px-3">#</th>
+                                                            <th className="py-2 px-3">Client / Site Name</th>
+                                                            <th className="py-2 px-3 text-right">Project Value</th>
+                                                            <th className="py-2 px-3 text-right">Leo 10%</th>
+                                                            <th className="py-2 px-3">AE Name</th>
+                                                            <th className="py-2 px-3">Carpenter</th>
+                                                            <th className="py-2 px-3">Location</th>
+                                                            <th className="py-2 px-3">Status</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody className="divide-y divide-slate-100">
+                                                        {previewRows.slice(0, 10).map((r) => (
+                                                            <tr key={r.id} className="hover:bg-slate-50/80 transition-colors">
+                                                                <td className="py-2 px-3 text-slate-400 font-mono text-[11px]">{r.id}</td>
+                                                                <td className="py-2 px-3 font-bold text-slate-800">
+                                                                    <div>{r.clientName}</div>
+                                                                    {r.siteName && r.siteName !== r.clientName && (
+                                                                        <div className="text-[10px] font-normal text-slate-400">{r.siteName}</div>
+                                                                    )}
+                                                                </td>
+                                                                <td className="py-2 px-3 text-right font-mono font-bold text-slate-800">
+                                                                    {formatCurrency(r.projectValue)}
+                                                                </td>
+                                                                <td className="py-2 px-3 text-right font-mono font-bold text-teal-700">
+                                                                    {formatCurrency(r.leoSirRate)}
+                                                                </td>
+                                                                <td className="py-2 px-3 text-slate-600">{r.aeName}</td>
+                                                                <td className="py-2 px-3 text-slate-600">{r.carpenterName}</td>
+                                                                <td className="py-2 px-3 text-slate-400 max-w-[120px] truncate">{r.location}</td>
+                                                                <td className="py-2 px-3">
+                                                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                                                        {r.status}
+                                                                    </span>
+                                                                </td>
+                                                            </tr>
+                                                        ))}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        </div>
+
+                                        {/* Dual Tab Reflection Notice */}
+                                        <div className="p-3.5 bg-gradient-to-r from-amber-50/70 to-emerald-50/70 border border-amber-200/80 rounded-2xl flex items-center gap-3">
+                                            <div className="w-8 h-8 rounded-xl bg-amber-600 text-white flex items-center justify-center flex-shrink-0 font-bold text-xs">
+                                                2x
+                                            </div>
+                                            <div className="text-xs text-slate-700 space-y-0.5">
+                                                <p className="font-bold text-slate-800">Instant Dual Tab Reflection:</p>
+                                                <p className="text-[11px] text-slate-500">
+                                                    1. <strong>Carpenter Hub:</strong> Recorded with Work Order Value, 10% Leo Sir Rate & CS Rate ledger.<br />
+                                                    2. <strong>Assign Site:</strong> Listed as an assignable project site ready for carpenter allocation & daily work logs.
+                                                </p>
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Modal Footer */}
+                            <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setShowUploadProjectModal(false);
+                                        setUploadFile(null);
+                                        setPreviewRows([]);
+                                        setUploadErrorMsg('');
+                                    }}
+                                    className="px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-200 rounded-xl transition-colors"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleImportProjectsSubmit}
+                                    disabled={isUploadingProjects || previewRows.length === 0}
+                                    className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-md shadow-emerald-600/25 transition-all disabled:opacity-50 disabled:cursor-not-allowed hover:scale-[1.02] active:scale-[0.98]"
+                                >
+                                    {isUploadingProjects ? (
+                                        <>
+                                            <RefreshCw size={15} className="animate-spin" />
+                                            <span>Importing & Processing...</span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <UploadCloud size={15} />
+                                            <span>Import & Reflect {previewRows.length > 0 ? `${previewRows.length} Projects` : 'Projects'}</span>
+                                        </>
+                                    )}
+                                </button>
+                            </div>
                         </motion.div>
                     </div>
                 )}
