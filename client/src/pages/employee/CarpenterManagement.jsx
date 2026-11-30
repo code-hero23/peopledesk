@@ -10,6 +10,8 @@ import {
     Search,
     Calendar,
     Edit3,
+    Pencil,
+    PenTool,
     Trash2,
     Camera,
     CheckCircle2,
@@ -28,6 +30,7 @@ import {
     Download,
     Wallet,
     IndianRupee,
+    Receipt,
     Building2,
     UserCheck,
     FileSpreadsheet,
@@ -73,9 +76,9 @@ const CarpenterManagement = () => {
     const { user } = useSelector((state) => state.auth);
 
     // ==========================================
-    // TOP-LEVEL TAB STATE: ASSIGN_SITE vs CARPENTER_HUB
+    // TOP-LEVEL TAB STATE: ASSIGN_SITE vs CARPENTER_HUB vs CARPENTER_PAYMENTS
     // ==========================================
-    const [activeTab, setActiveTab] = useState('ASSIGN_SITE'); // 'ASSIGN_SITE' | 'CARPENTER_HUB'
+    const [activeTab, setActiveTab] = useState('ASSIGN_SITE'); // 'ASSIGN_SITE' | 'CARPENTER_HUB' | 'CARPENTER_PAYMENTS'
 
     // ==========================================
     // TAB 1: ASSIGN SITE (SITE ASSIGNMENT & WORK LOGS)
@@ -136,6 +139,58 @@ const CarpenterManagement = () => {
     // Recent Work Log Alerts (Admin & Chief Executive Operator / COO)
     const [recentLogs, setRecentLogs] = useState([]);
     const [loadingRecentLogs, setLoadingRecentLogs] = useState(false);
+
+    // Dismissed reminder alerts (once viewed, disappear from the log)
+    const [dismissedAlertIds, setDismissedAlertIds] = useState(() => {
+        try {
+            return JSON.parse(localStorage.getItem('dismissed_carpenter_work_alerts') || '[]');
+        } catch {
+            return [];
+        }
+    });
+
+    const handleDismissAlert = (logId) => {
+        setDismissedAlertIds((prev) => {
+            const next = [...new Set([...prev, logId])];
+            try {
+                localStorage.setItem('dismissed_carpenter_work_alerts', JSON.stringify(next));
+            } catch (e) {
+                console.warn(e);
+            }
+            return next;
+        });
+    };
+
+    const handleClearAllAlerts = () => {
+        const allIds = recentLogs.map((l) => l.id);
+        setDismissedAlertIds((prev) => {
+            const next = [...new Set([...prev, ...allIds])];
+            try {
+                localStorage.setItem('dismissed_carpenter_work_alerts', JSON.stringify(next));
+            } catch (e) {
+                console.warn(e);
+            }
+            return next;
+        });
+        toast.info('All work log alerts cleared');
+    };
+
+    // Carpenter Payment History State
+    const [paymentHistorySearch, setPaymentHistorySearch] = useState('');
+    const [selectedPaymentCarpenter, setSelectedPaymentCarpenter] = useState('ALL');
+    const [showRecordAdvanceModal, setShowRecordAdvanceModal] = useState(false);
+    const [isSubmittingAdvancePayment, setIsSubmittingAdvancePayment] = useState(false);
+    const [advancePaymentForm, setAdvancePaymentForm] = useState({
+        carpenterRecordId: null,
+        carpenterName: '',
+        clientSiteName: '',
+        currentAdvance: 0,
+        currentCookscapeRate: 0,
+        additionalPayment: '',
+        paymentDate: new Date().toISOString().split('T')[0],
+        paymentMode: 'Bank Transfer',
+        paymentNotes: ''
+    });
 
     // Change Carpenter Modal (Transitions & Planning)
     const [showChangeCarpenterModal, setShowChangeCarpenterModal] = useState(false);
@@ -866,6 +921,211 @@ const CarpenterManagement = () => {
         });
     };
 
+    const visibleRecentLogs = useMemo(() => {
+        return (recentLogs || []).filter(l => !dismissedAlertIds.includes(l.id));
+    }, [recentLogs, dismissedAlertIds]);
+
+    // ==========================================
+    // CARPENTER-WISE PAYMENT HISTORY LEDGER
+    // ==========================================
+    const carpenterPaymentLedger = useMemo(() => {
+        const carpenterMap = {};
+
+        // 1. Process from carpenterRecords (primary financial hub records)
+        (carpenterRecords || []).forEach(r => {
+            const rawName = (r.carpenterName || '').trim();
+            if (!rawName || rawName === 'To Be Assigned') return;
+            const key = rawName.toLowerCase();
+            if (!carpenterMap[key]) {
+                carpenterMap[key] = {
+                    carpenterName: rawName,
+                    carpenterPhone: '',
+                    sites: [],
+                    totalWO: 0,
+                    totalLeo: 0,
+                    totalCS: 0,
+                    totalAdvance: 0,
+                    totalBalance: 0
+                };
+            }
+
+            const wo = Number(r.workOrderValue) || 0;
+            const leo = (r.leoSirRate != null && !isNaN(Number(r.leoSirRate)) && Number(r.leoSirRate) > 0)
+                ? Number(r.leoSirRate)
+                : (wo * 0.09);
+            const cs = Number(r.cookscapeRate) || 0;
+            const adv = Number(r.advance) || 0;
+            const bal = cs - adv;
+
+            // Find matching assignment for phone and live progress
+            const matchingAssign = (assignments || []).find(a => 
+                a.carpenterRecordId === r.id ||
+                ((a.carpenterName || '').trim().toLowerCase() === key &&
+                 (a.siteName || a.clientName || '').toLowerCase().includes((r.clientName || r.siteName || '').toLowerCase()))
+            );
+
+            if (matchingAssign?.carpenterPhone && !carpenterMap[key].carpenterPhone) {
+                carpenterMap[key].carpenterPhone = matchingAssign.carpenterPhone;
+            }
+
+            carpenterMap[key].totalWO += wo;
+            carpenterMap[key].totalLeo += leo;
+            carpenterMap[key].totalCS += cs;
+            carpenterMap[key].totalAdvance += adv;
+            carpenterMap[key].totalBalance += bal;
+
+            carpenterMap[key].sites.push({
+                id: r.id,
+                recordId: r.id,
+                assignmentId: matchingAssign?.id || null,
+                clientName: r.clientName,
+                siteName: r.siteName,
+                aeName: r.aeName || matchingAssign?.aeName || '—',
+                workOrderValue: wo,
+                leoSirRate: leo,
+                cookscapeRate: cs,
+                advance: adv,
+                balance: bal,
+                progressPercentage: matchingAssign?.progressPercentage || (r.status === 'Completed' ? 100 : 90),
+                status: r.status || matchingAssign?.status || 'Active',
+                remarks: r.remarks || ''
+            });
+        });
+
+        // 2. Incorporate any assignments not yet recorded in carpenterRecords
+        (assignments || []).forEach(a => {
+            const rawName = (a.carpenterName || '').trim();
+            if (!rawName || rawName === 'To Be Assigned') return;
+            const key = rawName.toLowerCase();
+            if (!carpenterMap[key]) {
+                carpenterMap[key] = {
+                    carpenterName: rawName,
+                    carpenterPhone: a.carpenterPhone || '',
+                    sites: [],
+                    totalWO: 0,
+                    totalLeo: 0,
+                    totalCS: 0,
+                    totalAdvance: 0,
+                    totalBalance: 0
+                };
+            } else if (a.carpenterPhone && !carpenterMap[key].carpenterPhone) {
+                carpenterMap[key].carpenterPhone = a.carpenterPhone;
+            }
+
+            const alreadyAdded = carpenterMap[key].sites.some(s => s.assignmentId === a.id || s.recordId === a.carpenterRecordId);
+            if (!alreadyAdded) {
+                carpenterMap[key].sites.push({
+                    id: `assign-${a.id}`,
+                    recordId: a.carpenterRecordId || null,
+                    assignmentId: a.id,
+                    clientName: a.clientName,
+                    siteName: a.siteName,
+                    aeName: a.aeName || '—',
+                    workOrderValue: 0,
+                    leoSirRate: 0,
+                    cookscapeRate: 0,
+                    advance: 0,
+                    balance: 0,
+                    progressPercentage: a.progressPercentage || 0,
+                    status: a.status || 'IN_PROGRESS',
+                    remarks: a.remarks || ''
+                });
+            }
+        });
+
+        return Object.values(carpenterMap).sort((a, b) => b.totalCS - a.totalCS);
+    }, [carpenterRecords, assignments]);
+
+    const distinctPaymentCarpenters = useMemo(() => {
+        return carpenterPaymentLedger.map(c => c.carpenterName);
+    }, [carpenterPaymentLedger]);
+
+    const filteredCarpenterPaymentLedger = useMemo(() => {
+        return carpenterPaymentLedger.filter(c => {
+            const matchesCarpenter = selectedPaymentCarpenter === 'ALL' || c.carpenterName.toLowerCase() === selectedPaymentCarpenter.toLowerCase();
+            const term = paymentHistorySearch.toLowerCase().trim();
+            if (!term) return matchesCarpenter;
+            const matchesSearch = c.carpenterName.toLowerCase().includes(term) ||
+                (c.carpenterPhone && c.carpenterPhone.includes(term)) ||
+                c.sites.some(s => (s.clientName || '').toLowerCase().includes(term) || (s.siteName || '').toLowerCase().includes(term) || (s.aeName || '').toLowerCase().includes(term));
+            return matchesCarpenter && matchesSearch;
+        });
+    }, [carpenterPaymentLedger, selectedPaymentCarpenter, paymentHistorySearch]);
+
+    const paymentLedgerTotals = useMemo(() => {
+        let totalContracts = 0;
+        let totalAdvances = 0;
+        let totalBalances = 0;
+        let totalSites = 0;
+        filteredCarpenterPaymentLedger.forEach(c => {
+            totalContracts += c.totalCS;
+            totalAdvances += c.totalAdvance;
+            totalBalances += c.totalBalance;
+            totalSites += c.sites.length;
+        });
+        return { totalContracts, totalAdvances, totalBalances, totalSites };
+    }, [filteredCarpenterPaymentLedger]);
+
+    const handleOpenRecordAdvance = (siteItem, carpenterName) => {
+        const curAdv = Number(siteItem.advance) || 0;
+        const curCS = Number(siteItem.cookscapeRate) || 0;
+        setAdvancePaymentForm({
+            carpenterRecordId: siteItem.recordId || siteItem.id,
+            carpenterName: carpenterName || siteItem.carpenterName || '',
+            clientSiteName: `${siteItem.clientName || ''} - ${siteItem.siteName || ''}`.trim(),
+            currentAdvance: curAdv,
+            currentCookscapeRate: curCS,
+            additionalPayment: '',
+            paymentDate: new Date().toISOString().split('T')[0],
+            paymentMode: 'Bank Transfer',
+            paymentNotes: ''
+        });
+        setShowRecordAdvanceModal(true);
+    };
+
+    const handleSaveAdvancePayment = async (e) => {
+        e.preventDefault();
+        const payNum = parseFloat(advancePaymentForm.additionalPayment) || 0;
+        if (payNum <= 0) {
+            toast.error('Please enter a valid payment amount greater than 0');
+            return;
+        }
+
+        const recId = advancePaymentForm.carpenterRecordId;
+        if (!recId) {
+            toast.error('No linked carpenter hub record found for this site.');
+            return;
+        }
+
+        try {
+            setIsSubmittingAdvancePayment(true);
+            const targetRec = (carpenterRecords || []).find(r => r.id === recId);
+            const currentAdv = Number(targetRec?.advance) || 0;
+            const newAdv = currentAdv + payNum;
+            const csRate = Number(targetRec?.cookscapeRate) || 0;
+            const newBalance = csRate - newAdv;
+            const appendRemark = `[${advancePaymentForm.paymentDate}: Paid ₹${payNum.toLocaleString('en-IN')} via ${advancePaymentForm.paymentMode}${advancePaymentForm.paymentNotes ? ` - ${advancePaymentForm.paymentNotes}` : ''}]`;
+            const updatedRemarks = targetRec?.remarks ? `${targetRec.remarks} | ${appendRemark}` : appendRemark;
+
+            const payload = {
+                ...(targetRec || {}),
+                advance: newAdv,
+                balance: newBalance,
+                remarks: updatedRemarks
+            };
+
+            await dispatch(updateCarpenterRecord({ id: recId, data: payload })).unwrap();
+            toast.success(`Advance payment of ₹${payNum.toLocaleString('en-IN')} recorded for ${advancePaymentForm.carpenterName}!`);
+            setShowRecordAdvanceModal(false);
+            dispatch(getCarpenterRecords());
+            fetchSiteAssignments();
+        } catch (err) {
+            toast.error(err || 'Failed to record advance payment');
+        } finally {
+            setIsSubmittingAdvancePayment(false);
+        }
+    };
+
     const liveHubCalculations = useMemo(() => {
         const wo = parseFloat(hubFormData.workOrderValue) || 0;
         const cs = parseFloat(hubFormData.cookscapeRate) || 0;
@@ -1295,7 +1555,7 @@ const CarpenterManagement = () => {
                         </>
                     )}
 
-                    {/* Action buttons: Assign Site for User 1, 2, 3; Add Hub Record for User 1 & 2 */}
+                    {/* Action buttons: Assign Site for User 1, 2, 3; Add Hub Record for User 1 & 2; Record Advance */}
                     {activeTab === 'ASSIGN_SITE' ? (
                         canCrudAssignSite && (
                             <button
@@ -1307,7 +1567,7 @@ const CarpenterManagement = () => {
                                 <span>Assign Site</span>
                             </button>
                         )
-                    ) : (
+                    ) : activeTab === 'CARPENTER_HUB' ? (
                         canCrudCarpenterHub && (
                             <button
                                 type="button"
@@ -1316,6 +1576,24 @@ const CarpenterManagement = () => {
                             >
                                 <Plus size={16} />
                                 <span>Add Record</span>
+                            </button>
+                        )
+                    ) : (
+                        canCrudCarpenterHub && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    if (filteredCarpenterPaymentLedger.length > 0 && filteredCarpenterPaymentLedger[0].sites.length > 0) {
+                                        const c = filteredCarpenterPaymentLedger[0];
+                                        handleOpenRecordAdvance(c.sites[0], c.carpenterName);
+                                    } else {
+                                        toast.info('Select a carpenter site below to record an advance payment.');
+                                    }
+                                }}
+                                className="flex items-center gap-2 px-4 sm:px-5 py-2.5 bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-700 hover:to-amber-600 text-white text-xs sm:text-sm font-bold rounded-xl shadow-md shadow-amber-500/25 transition-all hover:scale-[1.02] active:scale-[0.98]"
+                            >
+                                <Plus size={16} />
+                                <span>Record Advance</span>
                             </button>
                         )
                     )}
@@ -1336,15 +1614,25 @@ const CarpenterManagement = () => {
                                 <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-slate-900 flex items-center gap-1.5">
                                     <span>Site Work Logged Alerts (Admin & COO Feed)</span>
                                 </h3>
-                                <p className="text-[11px] text-slate-600 font-bold">
-                                    Live updates whenever a site carpenter logs daily work progress
+                                <p className="text-xs text-slate-700 font-bold">
+                                    Live updates when site carpenters log daily progress • Disappears automatically once viewed
                                 </p>
                             </div>
                         </div>
                         <div className="flex items-center gap-2">
-                            <span className="text-[11px] font-black text-slate-800 bg-slate-100 border border-slate-300 px-2.5 py-1 rounded-full">
-                                {recentLogs.length} Recent Log{recentLogs.length !== 1 ? 's' : ''}
+                            <span className="text-xs font-black text-slate-900 bg-slate-100 border border-slate-300 px-2.5 py-1 rounded-full">
+                                {visibleRecentLogs.length} New Alert{visibleRecentLogs.length !== 1 ? 's' : ''}
                             </span>
+                            {visibleRecentLogs.length > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={handleClearAllAlerts}
+                                    className="px-2.5 py-1 text-xs font-black text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg transition-colors"
+                                    title="Mark all alerts as viewed and clear"
+                                >
+                                    Clear All
+                                </button>
+                            )}
                             <button
                                 type="button"
                                 onClick={fetchRecentWorkLogs}
@@ -1356,9 +1644,9 @@ const CarpenterManagement = () => {
                         </div>
                     </div>
 
-                    {recentLogs.length > 0 ? (
+                    {visibleRecentLogs.length > 0 ? (
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                            {recentLogs.slice(0, 6).map((log) => {
+                            {visibleRecentLogs.slice(0, 6).map((log) => {
                                 const siteTitle = log.clientName || log.siteName || 'Site Project';
                                 const activeCarpenter = log.activeCarpenterName || log.carpenterNames || 'Carpenter';
                                 const logDateStr = log.logDate ? new Date(log.logDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : 'Today';
@@ -1367,20 +1655,36 @@ const CarpenterManagement = () => {
                                 return (
                                     <div
                                         key={log.id}
-                                        onClick={() => openDetailsModal(log.assignmentId)}
-                                        className="bg-gradient-to-br from-amber-50/70 via-orange-50/40 to-white hover:from-amber-100/80 hover:to-orange-100/60 p-3.5 rounded-xl border-2 border-amber-300/80 hover:border-amber-500 transition-all cursor-pointer shadow-xs group"
-                                        title="Click to view full site timeline & photos"
+                                        onClick={() => {
+                                            handleDismissAlert(log.id);
+                                            openDetailsModal(log.assignmentId);
+                                        }}
+                                        className="bg-gradient-to-br from-amber-50/70 via-orange-50/40 to-white hover:from-amber-100/80 hover:to-orange-100/60 p-3.5 rounded-xl border-2 border-amber-300/80 hover:border-amber-500 transition-all cursor-pointer shadow-xs group relative"
+                                        title="Click to view site work (disappears from alerts once viewed)"
                                     >
                                         <div className="flex items-start justify-between gap-1 mb-1.5">
                                             <div className="flex items-center gap-1.5 min-w-0">
                                                 <span className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0 animate-pulse" />
-                                                <span className="font-black text-black text-xs sm:text-sm truncate group-hover:text-amber-800 transition-colors">
+                                                <span className="font-black text-black text-sm truncate group-hover:text-amber-800 transition-colors">
                                                     {siteTitle}
                                                 </span>
                                             </div>
-                                            <span className="text-[10px] font-black text-slate-700 font-mono whitespace-nowrap bg-white px-2 py-0.5 rounded border border-slate-300">
-                                                {logDateStr} {timeAgo}
-                                            </span>
+                                            <div className="flex items-center gap-1.5 flex-shrink-0">
+                                                <span className="text-[10px] font-black text-slate-700 font-mono whitespace-nowrap bg-white px-2 py-0.5 rounded border border-slate-300">
+                                                    {logDateStr} {timeAgo}
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        handleDismissAlert(log.id);
+                                                    }}
+                                                    className="p-1 text-slate-400 hover:text-slate-800 rounded hover:bg-slate-200 transition-colors"
+                                                    title="Dismiss reminder"
+                                                >
+                                                    <X size={13} />
+                                                </button>
+                                            </div>
                                         </div>
 
                                         <div className="flex flex-wrap items-center gap-1.5 mb-2">
@@ -1389,8 +1693,8 @@ const CarpenterManagement = () => {
                                                     AE: {log.aeName}
                                                 </span>
                                             )}
-                                            <span className="text-[11px] font-bold text-slate-900 flex items-center gap-1">
-                                                <HardHat size={12} className="text-amber-700 flex-shrink-0" />
+                                            <span className="text-xs font-bold text-slate-900 flex items-center gap-1">
+                                                <HardHat size={13} className="text-amber-700 flex-shrink-0" />
                                                 <strong>{activeCarpenter}</strong>
                                             </span>
                                         </div>
@@ -1400,19 +1704,19 @@ const CarpenterManagement = () => {
                                                 <span className="font-mono font-black text-xs px-2 py-0.5 rounded bg-amber-600 text-white shadow-2xs">
                                                     {log.progressPercentage}%
                                                 </span>
-                                                <span className="text-[11px] font-black text-slate-800">
+                                                <span className="text-xs font-black text-slate-800">
                                                     {log.carpentersCount || 1} Carpenter{log.carpentersCount > 1 ? 's' : ''}
                                                     {log.laboursCount > 0 ? ` • ${log.laboursCount} Labour${log.laboursCount > 1 ? 's' : ''}` : ''}
                                                 </span>
                                             </div>
-                                            <span className="text-[11px] font-black text-amber-900 group-hover:underline flex items-center gap-0.5">
+                                            <span className="text-xs font-black text-amber-900 group-hover:underline flex items-center gap-0.5">
                                                 <span>View Site</span>
-                                                <ArrowUpRight size={12} />
+                                                <ArrowUpRight size={13} />
                                             </span>
                                         </div>
 
                                         {log.remarks && (
-                                            <p className="text-[11px] text-slate-800 font-medium italic mt-2 line-clamp-1 bg-white/80 px-2 py-1 rounded border border-amber-200">
+                                            <p className="text-xs text-slate-800 font-medium italic mt-2 line-clamp-1 bg-white/80 px-2 py-1 rounded border border-amber-200">
                                                 "{log.remarks}"
                                             </p>
                                         )}
@@ -1422,7 +1726,7 @@ const CarpenterManagement = () => {
                         </div>
                     ) : (
                         <div className="py-4 text-center text-xs text-slate-700 font-bold bg-slate-50 rounded-xl border border-dashed border-slate-300">
-                            No site work logged yet. When site work is logged by any team, alert cards will automatically display here for Admin & COO.
+                            All site work logged alerts reviewed. New logged work will alert here automatically.
                         </div>
                     )}
                 </div>
@@ -1466,6 +1770,26 @@ const CarpenterManagement = () => {
                             activeTab === 'CARPENTER_HUB' ? 'bg-amber-700/60 text-white' : 'bg-slate-200 text-slate-900'
                         }`}>
                             {carpenterRecords.length}
+                        </span>
+                    </button>
+                )}
+
+                {canCrudCarpenterHub && (
+                    <button
+                        type="button"
+                        onClick={() => setActiveTab('CARPENTER_PAYMENTS')}
+                        className={`flex items-center gap-2.5 px-5 py-2.5 rounded-xl font-black text-xs uppercase tracking-wider transition-all ${
+                            activeTab === 'CARPENTER_PAYMENTS'
+                                ? 'bg-amber-600 text-white shadow-md shadow-amber-500/20'
+                                : 'bg-white text-slate-800 hover:bg-slate-100 border-2 border-slate-300 shadow-xs'
+                        }`}
+                    >
+                        <Receipt size={15} />
+                        <span>Payment History</span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                            activeTab === 'CARPENTER_PAYMENTS' ? 'bg-amber-700/60 text-white' : 'bg-slate-200 text-slate-900'
+                        }`}>
+                            {carpenterPaymentLedger.length} Carpenters
                         </span>
                     </button>
                 )}
@@ -1536,15 +1860,15 @@ const CarpenterManagement = () => {
                             <table className="w-full text-left border-collapse text-xs sm:text-sm">
                                 <thead className="bg-slate-100 border-b-2 border-slate-300 text-slate-950 uppercase tracking-wider text-xs font-black select-none">
                                     <tr>
-                                        <th className="py-4 px-4 w-12 text-center">#</th>
-                                        <th className="py-4 px-4 min-w-[220px]">Client & Site Location</th>
-                                        <th className="py-4 px-4 min-w-[190px]">Assigned Carpenter</th>
-                                        <th className="py-4 px-4 min-w-[160px]">Work Progress</th>
+                                        <th className="py-2.5 px-3 w-12 text-center">#</th>
+                                        <th className="py-2.5 px-3 min-w-[220px]">Client & Site Location</th>
+                                        <th className="py-2.5 px-3 min-w-[190px]">Assigned Carpenter</th>
+                                        <th className="py-2.5 px-3 min-w-[160px]">Work Progress</th>
                                         {canViewHubFinancials && (
-                                            <th className="py-4 px-4 min-w-[200px]">Hub Financials</th>
+                                            <th className="py-2.5 px-3 min-w-[200px]">Hub Financials</th>
                                         )}
-                                        <th className="py-4 px-4 w-32 text-center">Status</th>
-                                        <th className="py-4 px-4 min-w-[180px] text-right">Actions</th>
+                                        <th className="py-2.5 px-3 w-32 text-center">Status</th>
+                                        <th className="py-2.5 px-3 min-w-[180px] text-right">Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-200">
@@ -1562,41 +1886,56 @@ const CarpenterManagement = () => {
                                                 className="hover:bg-amber-50/60 transition-colors group cursor-pointer border-b border-slate-200"
                                                 title="Click anywhere on row to view project timeline, carpenter history & work logs"
                                             >
-                                                <td className="py-4 px-4 text-center text-slate-800 font-mono font-black text-sm">
+                                                <td className="py-2.5 px-3 text-center text-slate-800 font-mono font-black text-sm">
                                                     {index + 1}
                                                 </td>
 
-                                                <td className="py-4 px-4">
-                                                    <div className="font-black text-black text-sm sm:text-base tracking-tight group-hover:text-amber-800 transition-colors">
+                                                <td className="py-2.5 px-3">
+                                                    <div className="font-black text-black text-base sm:text-lg tracking-tight group-hover:text-amber-800 transition-colors">
                                                         {projectName}
                                                     </div>
-                                                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                                    <div className="flex flex-wrap items-center gap-1.5 mt-1">
                                                         {item.aeName && (
-                                                            <span className="inline-flex items-center gap-1 text-[11px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-md bg-amber-100 text-amber-950 border border-amber-300">
+                                                            <span className="inline-flex items-center gap-1 text-[11px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-amber-100 text-amber-950 border border-amber-300">
                                                                 <span>AE: {item.aeName}</span>
                                                             </span>
                                                         )}
                                                     </div>
                                                     {item.siteAddress && (
-                                                        <div className="flex items-center gap-1.5 text-xs text-slate-800 font-bold mt-1.5 truncate max-w-xs">
+                                                        <div className="flex items-center gap-1.5 text-xs text-slate-800 font-bold mt-1 truncate max-w-xs">
                                                             <MapPin size={13} className="flex-shrink-0 text-amber-700" />
                                                             <span className="truncate">{item.siteAddress}</span>
                                                         </div>
                                                     )}
                                                 </td>
 
-                                                <td className="py-4 px-4">
+                                                <td className="py-2.5 px-3">
                                                     <div className="flex items-start gap-2.5">
                                                         <div className="w-8 h-8 rounded-xl bg-amber-150 text-amber-900 border border-amber-300 flex items-center justify-center font-bold flex-shrink-0 mt-0.5">
                                                             <HardHat size={16} />
                                                         </div>
                                                         <div>
-                                                            <div className="font-black text-black text-sm">{item.carpenterName}</div>
+                                                            <div className="flex items-center gap-1.5">
+                                                                <span className="font-black text-black text-sm sm:text-base">{item.carpenterName}</span>
+                                                                {canManage && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={(e) => {
+                                                                            e.stopPropagation();
+                                                                            handleOpenChangeCarpenter(item);
+                                                                        }}
+                                                                        className="p-1 text-slate-500 hover:text-amber-700 hover:bg-amber-100 rounded-lg transition-colors"
+                                                                        title="Edit / Change Carpenter"
+                                                                    >
+                                                                        <PenTool size={13} className="text-amber-700" />
+                                                                    </button>
+                                                                )}
+                                                            </div>
                                                             {item.carpenterPhone ? (
                                                                 <a
                                                                     href={`tel:${item.carpenterPhone}`}
                                                                     onClick={(e) => e.stopPropagation()}
-                                                                    className="inline-flex items-center gap-1.5 text-xs font-black text-blue-900 hover:text-blue-950 mt-1"
+                                                                    className="inline-flex items-center gap-1.5 text-xs font-black text-blue-900 hover:text-blue-950 mt-0.5"
                                                                     title="Call Carpenter"
                                                                 >
                                                                     <Phone size={12} />
@@ -1620,7 +1959,7 @@ const CarpenterManagement = () => {
                                                     </div>
                                                 </td>
 
-                                                <td className="py-4 px-4">
+                                                <td className="py-2.5 px-3">
                                                     <div className="space-y-1.5">
                                                         <div className="flex items-center justify-between text-xs">
                                                             <span className="font-mono font-black text-black text-sm">{progress}%</span>
@@ -1638,7 +1977,7 @@ const CarpenterManagement = () => {
                                                 </td>
 
                                                 {canViewHubFinancials && (
-                                                    <td className="py-4 px-4" onClick={(e) => e.stopPropagation()}>
+                                                    <td className="py-2.5 px-3" onClick={(e) => e.stopPropagation()}>
                                                         {(() => {
                                                             const hubRec = findLinkedHubRecord(item);
                                                             if (hubRec) {
@@ -1719,11 +2058,11 @@ const CarpenterManagement = () => {
                                                     </td>
                                                 )}
 
-                                                <td className="py-4 px-4 text-center">
+                                                <td className="py-2.5 px-3 text-center">
                                                     {renderStatusBadge(item.status)}
                                                 </td>
 
-                                                <td className="py-4 px-4 text-right">
+                                                <td className="py-2.5 px-3 text-right">
                                                     <div className="flex items-center justify-end gap-1.5">
                                                         <button
                                                             type="button"
@@ -1731,7 +2070,7 @@ const CarpenterManagement = () => {
                                                                 e.stopPropagation();
                                                                 handleOpenDailyLogModal(item);
                                                             }}
-                                                            className="inline-flex items-center gap-1 px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-black transition-colors shadow-sm"
+                                                            className="inline-flex items-center gap-1 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-black transition-colors shadow-sm"
                                                             title="Note Daily Work Done"
                                                         >
                                                             <Plus size={14} />
@@ -1746,10 +2085,10 @@ const CarpenterManagement = () => {
                                                                         e.stopPropagation();
                                                                         handleOpenAssignModal(item);
                                                                     }}
-                                                                    className="p-2 text-slate-700 hover:text-blue-700 hover:bg-blue-100 rounded-xl transition-colors"
+                                                                    className="p-1.5 text-slate-700 hover:text-blue-700 hover:bg-blue-100 rounded-xl transition-colors"
                                                                     title="Edit Site Project"
                                                                 >
-                                                                    <Edit3 size={15} />
+                                                                    <Pencil size={15} />
                                                                 </button>
                                                                 <button
                                                                     type="button"
@@ -1757,7 +2096,7 @@ const CarpenterManagement = () => {
                                                                         e.stopPropagation();
                                                                         handleDeleteAssignment(item.id, projectName);
                                                                     }}
-                                                                    className="p-2 text-slate-700 hover:text-rose-700 hover:bg-rose-100 rounded-xl transition-colors"
+                                                                    className="p-1.5 text-slate-700 hover:text-rose-700 hover:bg-rose-100 rounded-xl transition-colors"
                                                                     title="Delete Site Project"
                                                                 >
                                                                     <Trash2 size={15} />
@@ -1907,19 +2246,19 @@ const CarpenterManagement = () => {
                             <table className="w-full text-left border-collapse text-sm sm:text-base">
                                 <thead className="bg-slate-100 border-b-2 border-slate-300 text-slate-950 uppercase tracking-wider text-xs sm:text-sm font-black select-none">
                                     <tr>
-                                        <th className="py-4 px-4 w-12 text-center">#</th>
-                                        <th className="py-4 px-4 min-w-[130px]">AE NAME</th>
-                                        <th className="py-4 px-4 min-w-[180px]">Client Name</th>
-                                        <th className="py-4 px-4 min-w-[180px]">Site Name</th>
-                                        <th className="py-4 px-4 min-w-[160px]">Carpenter Name</th>
-                                        <th className="py-4 px-4 min-w-[160px] text-right bg-rose-100/80 text-rose-950 border-l-2 border-rose-300 font-black">Work Order value</th>
-                                        <th className="py-4 px-4 min-w-[140px] text-right bg-rose-100/80 text-rose-950 font-black">Leo sir Rate</th>
-                                        <th className="py-4 px-4 min-w-[150px] text-right bg-rose-100/80 text-rose-950 font-black">Cookscape Rate</th>
-                                        <th className="py-4 px-4 min-w-[130px] text-right bg-rose-100/80 text-rose-950 font-black">Advance</th>
-                                        <th className="py-4 px-4 min-w-[130px] text-right bg-rose-100/80 text-rose-950 border-r-2 border-rose-300 font-black">Balance</th>
-                                        <th className="py-4 px-4 min-w-[140px]">Status</th>
-                                        <th className="py-4 px-4 min-w-[180px]">Assigned Site Work</th>
-                                        <th className="py-4 px-4 w-24 text-right">Actions</th>
+                                        <th className="py-2.5 px-3 w-12 text-center">#</th>
+                                        <th className="py-2.5 px-3 min-w-[130px]">AE NAME</th>
+                                        <th className="py-2.5 px-3 min-w-[180px]">Client Name</th>
+                                        <th className="py-2.5 px-3 min-w-[180px]">Site Name</th>
+                                        <th className="py-2.5 px-3 min-w-[160px]">Carpenter Name</th>
+                                        <th className="py-2.5 px-3 min-w-[160px] text-right bg-rose-100/80 text-rose-950 border-l-2 border-rose-300 font-black">Work Order value</th>
+                                        <th className="py-2.5 px-3 min-w-[140px] text-right bg-rose-100/80 text-rose-950 font-black">Leo sir Rate</th>
+                                        <th className="py-2.5 px-3 min-w-[150px] text-right bg-rose-100/80 text-rose-950 font-black">Cookscape Rate</th>
+                                        <th className="py-2.5 px-3 min-w-[130px] text-right bg-rose-100/80 text-rose-950 font-black">Advance</th>
+                                        <th className="py-2.5 px-3 min-w-[130px] text-right bg-rose-100/80 text-rose-950 border-r-2 border-rose-300 font-black">Balance</th>
+                                        <th className="py-2.5 px-3 min-w-[140px]">Status</th>
+                                        <th className="py-2.5 px-3 min-w-[180px]">Assigned Site Work</th>
+                                        <th className="py-2.5 px-3 w-24 text-right">Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-200">
@@ -1936,49 +2275,73 @@ const CarpenterManagement = () => {
                                         // 2. Balance is Cookscape Rate - Advance
                                         const balVal = csVal - advVal;
                                         return (
-                                            <tr key={item.id} className="hover:bg-amber-50/40 transition-colors border-b border-slate-200">
-                                                <td className="py-4 px-4 text-center text-slate-800 font-mono font-black text-sm">
+                                            <tr
+                                                key={item.id}
+                                                onClick={() => {
+                                                    if (linkedAssign) {
+                                                        openDetailsModal(linkedAssign.id);
+                                                    } else {
+                                                        handleOpenHubEdit(item);
+                                                    }
+                                                }}
+                                                className="hover:bg-amber-100/60 transition-colors border-b border-slate-200 cursor-pointer"
+                                                title="Click anywhere on row to view site details & logs"
+                                            >
+                                                <td className="py-2.5 px-3 text-center text-slate-800 font-mono font-black text-sm">
                                                     {index + 1}
                                                 </td>
 
-                                                <td className="py-4 px-4">
-                                                    <span className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider border-2 shadow-xs ${getAEPillStyle(item.aeName)}`}>
+                                                <td className="py-2.5 px-3">
+                                                    <span className={`px-2.5 py-1 rounded-lg text-xs font-black uppercase tracking-wider border-2 shadow-xs ${getAEPillStyle(item.aeName)}`}>
                                                         {item.aeName || '—'}
                                                     </span>
                                                 </td>
 
-                                                <td className="py-4 px-4 font-black text-black text-base tracking-tight">
+                                                <td className="py-2.5 px-3 font-black text-black text-base sm:text-lg tracking-tight">
                                                     {item.clientName || '—'}
                                                 </td>
 
-                                                <td className="py-4 px-4 font-bold text-slate-900 text-sm">
+                                                <td className="py-2.5 px-3 font-bold text-slate-900 text-sm">
                                                     {item.siteName || '—'}
                                                 </td>
 
-                                                <td className="py-4 px-4">
-                                                    <div className="flex items-center gap-2 font-black text-black text-sm sm:text-base">
+                                                <td className="py-2.5 px-3">
+                                                    <div className="flex items-center gap-1.5 font-black text-black text-sm sm:text-base">
                                                         <HardHat size={16} className="text-amber-600 flex-shrink-0" />
                                                         <span>{item.carpenterName || '—'}</span>
+                                                        {item.carpenterName && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    handleOpenHubEdit(item);
+                                                                }}
+                                                                className="p-1 text-slate-500 hover:text-amber-700 hover:bg-amber-100 rounded-lg transition-colors ml-1"
+                                                                title="Edit Carpenter / Details"
+                                                            >
+                                                                <PenTool size={13} className="text-amber-700" />
+                                                            </button>
+                                                        )}
                                                     </div>
                                                 </td>
 
-                                                <td className="py-4 px-4 text-right font-mono font-black text-base sm:text-lg text-black bg-rose-50/40 border-l-2 border-rose-200">
+                                                <td className="py-2.5 px-3 text-right font-mono font-black text-base sm:text-lg text-black bg-rose-50/40 border-l-2 border-rose-200">
                                                     {formatCurrency(woVal)}
                                                 </td>
 
-                                                <td className="py-4 px-4 text-right font-mono font-black text-base sm:text-lg text-rose-900 bg-rose-50/40" title={`0.09 of ${formatCurrency(woVal)}`}>
+                                                <td className="py-2.5 px-3 text-right font-mono font-black text-base sm:text-lg text-rose-900 bg-rose-50/40" title={`0.09 of ${formatCurrency(woVal)}`}>
                                                     {formatCurrency(leoVal)}
                                                 </td>
 
-                                                <td className="py-4 px-4 text-right font-mono font-black text-base sm:text-lg text-teal-950 bg-rose-50/40">
+                                                <td className="py-2.5 px-3 text-right font-mono font-black text-base sm:text-lg text-teal-950 bg-rose-50/40">
                                                     {formatCurrency(csVal)}
                                                 </td>
 
-                                                <td className="py-4 px-4 text-right font-mono font-black text-base sm:text-lg text-blue-950 bg-rose-50/40">
+                                                <td className="py-2.5 px-3 text-right font-mono font-black text-base sm:text-lg text-blue-950 bg-rose-50/40">
                                                     {formatCurrency(advVal)}
                                                 </td>
 
-                                                <td className="py-4 px-4 text-right font-mono font-black text-base sm:text-lg bg-rose-50/40 border-r-2 border-rose-200">
+                                                <td className="py-2.5 px-3 text-right font-mono font-black text-base sm:text-lg bg-rose-50/40 border-r-2 border-rose-200">
                                                     <span className={`inline-block px-2.5 py-1 rounded-lg font-mono ${
                                                         balVal < 0
                                                             ? 'text-rose-900 bg-rose-100 border border-rose-400 font-black'
@@ -1988,7 +2351,7 @@ const CarpenterManagement = () => {
                                                     </span>
                                                 </td>
 
-                                                <td className="py-4 px-4">
+                                                <td className="py-2.5 px-3">
                                                     {(() => {
                                                         const s = (item.status || 'Pending').trim();
                                                         const lower = s.toLowerCase();
@@ -2021,9 +2384,9 @@ const CarpenterManagement = () => {
                                                     })()}
                                                 </td>
 
-                                                <td className="py-4 px-4">
+                                                <td className="py-2.5 px-3" onClick={(e) => e.stopPropagation()}>
                                                     {linkedAssign ? (
-                                                        <div className="bg-blue-50/90 border-2 border-blue-200 rounded-xl p-2.5 text-xs min-w-[150px] space-y-1.5">
+                                                        <div className="bg-blue-50/90 border-2 border-blue-200 rounded-xl p-2 text-xs min-w-[150px] space-y-1">
                                                             <div className="flex items-center justify-between gap-1">
                                                                 <span className="text-[11px] font-black uppercase text-blue-950 flex items-center gap-1">
                                                                     <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse"></span>
@@ -2075,7 +2438,7 @@ const CarpenterManagement = () => {
                                                                 setActiveTab('ASSIGN_SITE');
                                                                 setShowAssignModal(true);
                                                             }}
-                                                            className="inline-flex items-center gap-1.5 px-3 py-2 bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 rounded-xl text-xs font-black transition-all shadow-xs"
+                                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 rounded-xl text-xs font-black transition-all shadow-xs"
                                                             title="Assign carpenter to site for this project"
                                                         >
                                                             <HardHat size={13} className="text-amber-700" />
@@ -2084,24 +2447,30 @@ const CarpenterManagement = () => {
                                                     )}
                                                 </td>
 
-                                                <td className="py-4 px-4 text-right">
+                                                <td className="py-2.5 px-3 text-right" onClick={(e) => e.stopPropagation()}>
                                                     {canManage && (
                                                         <div className="flex items-center justify-end gap-1.5">
                                                             <button
                                                                 type="button"
-                                                                onClick={() => handleOpenHubEdit(item)}
-                                                                className="p-2 text-slate-700 hover:text-blue-700 hover:bg-blue-100 rounded-xl transition-colors"
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    handleOpenHubEdit(item);
+                                                                }}
+                                                                className="p-1.5 text-slate-700 hover:text-amber-700 hover:bg-amber-100 rounded-xl transition-colors"
                                                                 title="Edit Record"
                                                             >
-                                                                <Edit3 size={16} />
+                                                                <Pencil size={15} />
                                                             </button>
                                                             <button
                                                                 type="button"
-                                                                onClick={() => handleHubDelete(item.id)}
-                                                                className="p-2 text-slate-700 hover:text-rose-700 hover:bg-rose-100 rounded-xl transition-colors"
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    handleHubDelete(item.id);
+                                                                }}
+                                                                className="p-1.5 text-slate-700 hover:text-rose-700 hover:bg-rose-100 rounded-xl transition-colors"
                                                                 title="Delete Record"
                                                             >
-                                                                <Trash2 size={16} />
+                                                                <Trash2 size={15} />
                                                             </button>
                                                         </div>
                                                     )}
@@ -2122,6 +2491,245 @@ const CarpenterManagement = () => {
                                 </div>
                             )}
                         </div>
+                    </div>
+                </div>
+            )}
+
+            {/* ========================================================= */}
+            {/* TAB CONTENT 3: CARPENTER-WISE PAYMENT HISTORY & ADVANCES   */}
+            {/* ========================================================= */}
+            {activeTab === 'CARPENTER_PAYMENTS' && canCrudCarpenterHub && (
+                <div className="space-y-6">
+                    {/* Payment Summary KPI Cards */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                        <div className="bg-white p-4 sm:p-5 rounded-2xl border-2 border-slate-300 shadow-sm">
+                            <span className="text-xs font-black uppercase tracking-wider text-slate-700">Total Work Value</span>
+                            <div className="text-xl sm:text-2xl font-mono font-black text-slate-900 mt-1">
+                                ₹{paymentLedgerTotals.totalContracts.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                            </div>
+                            <span className="text-[10px] text-slate-500 font-bold block mt-0.5">Cookscape Contract Sum</span>
+                        </div>
+                        <div className="bg-white p-4 sm:p-5 rounded-2xl border-2 border-slate-300 shadow-sm">
+                            <span className="text-xs font-black uppercase tracking-wider text-amber-900">Total Advance Paid</span>
+                            <div className="text-xl sm:text-2xl font-mono font-black text-amber-700 mt-1">
+                                ₹{paymentLedgerTotals.totalAdvances.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                            </div>
+                            <span className="text-[10px] text-amber-800 font-bold block mt-0.5">Disbursed across sites</span>
+                        </div>
+                        <div className="bg-white p-4 sm:p-5 rounded-2xl border-2 border-slate-300 shadow-sm">
+                            <span className="text-xs font-black uppercase tracking-wider text-blue-900">Net Balance Payable</span>
+                            <div className={`text-xl sm:text-2xl font-mono font-black mt-1 ${paymentLedgerTotals.totalBalances < 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
+                                ₹{paymentLedgerTotals.totalBalances.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                            </div>
+                            <span className="text-[10px] text-slate-500 font-bold block mt-0.5">Cookscape Rate − Advance</span>
+                        </div>
+                        <div className="bg-white p-4 sm:p-5 rounded-2xl border-2 border-slate-300 shadow-sm">
+                            <span className="text-xs font-black uppercase tracking-wider text-emerald-900">Carpenters Onboard</span>
+                            <div className="text-xl sm:text-2xl font-mono font-black text-emerald-900 mt-1">
+                                {distinctPaymentCarpenters.length}
+                            </div>
+                            <span className="text-[10px] text-slate-500 font-bold block mt-0.5">{paymentLedgerTotals.totalSites} Linked Sites Total</span>
+                        </div>
+                    </div>
+
+                    {/* Filter and Search Bar */}
+                    <div className="bg-white p-4 rounded-2xl border-2 border-slate-300 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
+                        <div className="relative flex-1 max-w-md">
+                            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-700" size={17} />
+                            <input
+                                type="text"
+                                value={paymentHistorySearch}
+                                onChange={(e) => setPaymentHistorySearch(e.target.value)}
+                                placeholder="Search Carpenter, Client, Site, AE..."
+                                className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-black placeholder:text-slate-500 focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
+                            />
+                        </div>
+
+                        <div className="flex items-center gap-3">
+                            <label className="text-xs font-black uppercase text-slate-700 whitespace-nowrap">Filter Carpenter:</label>
+                            <select
+                                value={selectedPaymentCarpenter}
+                                onChange={(e) => setSelectedPaymentCarpenter(e.target.value)}
+                                className="px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-black text-black outline-none focus:bg-white focus:ring-2 focus:ring-amber-500"
+                            >
+                                <option value="ALL">All Carpenters ({distinctPaymentCarpenters.length})</option>
+                                {distinctPaymentCarpenters.map((cName) => (
+                                    <option key={cName} value={cName}>
+                                        {cName}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                    </div>
+
+                    {/* Carpenter-wise Grouped Cards */}
+                    <div className="space-y-6">
+                        {filteredCarpenterPaymentLedger.map((carpenter) => {
+                            const hasOverdraw = carpenter.totalBalance < 0;
+                            return (
+                                <div
+                                    key={carpenter.carpenterName}
+                                    className="bg-white rounded-2xl border-2 border-slate-300 shadow-sm overflow-hidden"
+                                >
+                                    {/* Carpenter Group Header */}
+                                    <div className="p-4 sm:p-5 bg-gradient-to-r from-amber-50/70 via-slate-50 to-white border-b-2 border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                                        <div className="flex items-center gap-3">
+                                            <div className="w-12 h-12 rounded-2xl bg-amber-600 text-white flex items-center justify-center font-black text-lg shadow-sm">
+                                                {carpenter.carpenterName ? carpenter.carpenterName.charAt(0).toUpperCase() : 'C'}
+                                            </div>
+                                            <div>
+                                                <div className="flex items-center gap-2">
+                                                    <h3 className="font-black text-black text-base sm:text-lg">
+                                                        {carpenter.carpenterName}
+                                                    </h3>
+                                                    <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-amber-100 text-amber-900 border border-amber-300">
+                                                        {carpenter.sites.length} Site{carpenter.sites.length > 1 ? 's' : ''}
+                                                    </span>
+                                                </div>
+                                                <div className="flex items-center gap-3 text-xs text-slate-600 font-bold mt-0.5">
+                                                    {carpenter.carpenterPhone && carpenter.carpenterPhone !== '-' ? (
+                                                        <a
+                                                            href={`tel:${carpenter.carpenterPhone}`}
+                                                            className="flex items-center gap-1 text-slate-800 hover:text-amber-700 font-mono"
+                                                        >
+                                                            <Phone size={13} className="text-amber-600" />
+                                                            <span>{carpenter.carpenterPhone}</span>
+                                                        </a>
+                                                    ) : (
+                                                        <span className="text-slate-400">No phone recorded</span>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        {/* Financial Summary Badges */}
+                                        <div className="flex flex-wrap items-center gap-3">
+                                            <div className="px-3.5 py-2 bg-white rounded-xl border-2 border-slate-200">
+                                                <div className="text-[10px] font-black uppercase text-slate-500">Cookscape Contract</div>
+                                                <div className="font-mono font-black text-slate-900 text-sm">
+                                                    ₹{carpenter.totalCS.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                                </div>
+                                            </div>
+
+                                            <div className="px-3.5 py-2 bg-amber-50/80 rounded-xl border-2 border-amber-200">
+                                                <div className="text-[10px] font-black uppercase text-amber-900">Total Advance Paid</div>
+                                                <div className="font-mono font-black text-amber-800 text-sm">
+                                                    ₹{carpenter.totalAdvance.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                                </div>
+                                            </div>
+
+                                            <div className={`px-3.5 py-2 rounded-xl border-2 ${hasOverdraw ? 'bg-rose-50 border-rose-300 text-rose-900' : 'bg-emerald-50 border-emerald-300 text-emerald-900'}`}>
+                                                <div className="text-[10px] font-black uppercase">
+                                                    {hasOverdraw ? 'Advance Excess / Overpaid' : 'Balance Payable'}
+                                                </div>
+                                                <div className="font-mono font-black text-sm">
+                                                    {hasOverdraw ? '-' : ''}₹{Math.abs(carpenter.totalBalance).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Breakdown of Sites for this Carpenter */}
+                                    <div className="overflow-x-auto">
+                                        <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                                            <thead>
+                                                <tr className="bg-slate-100 text-slate-900 border-b-2 border-slate-300">
+                                                    <th className="py-2.5 px-3 font-black uppercase tracking-wider text-xs">Client & Site Location</th>
+                                                    <th className="py-2.5 px-3 font-black uppercase tracking-wider text-xs">AE Name</th>
+                                                    <th className="py-2.5 px-3 font-black uppercase tracking-wider text-xs text-right">Work Order Value</th>
+                                                    <th className="py-2.5 px-3 font-black uppercase tracking-wider text-xs text-right">Leo sir Rate (9%)</th>
+                                                    <th className="py-2.5 px-3 font-black uppercase tracking-wider text-xs text-right">Cookscape Rate</th>
+                                                    <th className="py-2.5 px-3 font-black uppercase tracking-wider text-xs text-right">Advance Paid</th>
+                                                    <th className="py-2.5 px-3 font-black uppercase tracking-wider text-xs text-right">Balance</th>
+                                                    <th className="py-2.5 px-3 font-black uppercase tracking-wider text-xs text-center">Action</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-slate-200">
+                                                {carpenter.sites.map((site) => {
+                                                    const bal = Number(site.balance) || 0;
+                                                    const isNeg = bal < 0;
+                                                    return (
+                                                        <tr
+                                                            key={site.id || site.recordId}
+                                                            onClick={() => {
+                                                                if (site.assignmentId) {
+                                                                    openDetailsModal(site.assignmentId);
+                                                                } else if (site.recordId) {
+                                                                    const hubRec = carpenterRecords.find(r => r.id === site.recordId);
+                                                                    if (hubRec) handleOpenHubEdit(hubRec);
+                                                                }
+                                                            }}
+                                                            className="hover:bg-amber-50/50 cursor-pointer transition-colors"
+                                                            title="Click to view site details"
+                                                        >
+                                                            <td className="py-2.5 px-3">
+                                                                <div className="font-black text-black text-sm">
+                                                                    {site.clientName || site.siteName}
+                                                                </div>
+                                                                <div className="text-xs text-slate-600 flex items-center gap-1 mt-0.5">
+                                                                    <MapPin size={12} className="text-slate-400 flex-shrink-0" />
+                                                                    <span className="truncate max-w-xs">{site.siteAddress || site.siteName}</span>
+                                                                </div>
+                                                                {site.remarks && (
+                                                                    <div className="text-[11px] text-slate-500 italic mt-0.5 line-clamp-1">
+                                                                        {site.remarks}
+                                                                    </div>
+                                                                )}
+                                                            </td>
+                                                            <td className="py-2.5 px-3 font-bold text-slate-900 whitespace-nowrap">
+                                                                {site.aeName ? (
+                                                                    <span className="px-2 py-0.5 bg-amber-100 text-amber-950 font-black rounded border border-amber-300 text-xs">
+                                                                        {site.aeName}
+                                                                    </span>
+                                                                ) : (
+                                                                    <span className="text-slate-400">—</span>
+                                                                )}
+                                                            </td>
+                                                            <td className="py-2.5 px-3 font-mono font-black text-slate-900 text-right whitespace-nowrap">
+                                                                {site.workOrderValue ? `₹${Number(site.workOrderValue).toLocaleString('en-IN', { maximumFractionDigits: 2 })}` : '—'}
+                                                            </td>
+                                                            <td className="py-2.5 px-3 font-mono font-bold text-slate-700 text-right whitespace-nowrap">
+                                                                {site.leoSirRate ? `₹${Number(site.leoSirRate).toLocaleString('en-IN', { maximumFractionDigits: 2 })}` : '—'}
+                                                            </td>
+                                                            <td className="py-2.5 px-3 font-mono font-black text-slate-900 text-right whitespace-nowrap bg-amber-50/40">
+                                                                {site.cookscapeRate ? `₹${Number(site.cookscapeRate).toLocaleString('en-IN', { maximumFractionDigits: 2 })}` : '—'}
+                                                            </td>
+                                                            <td className="py-2.5 px-3 font-mono font-black text-amber-800 text-right whitespace-nowrap">
+                                                                ₹{Number(site.advance || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                                            </td>
+                                                            <td className={`py-2.5 px-3 font-mono font-black text-right whitespace-nowrap ${isNeg ? 'text-rose-700 bg-rose-50/50' : 'text-emerald-800 bg-emerald-50/30'}`}>
+                                                                {isNeg ? '-₹' : '₹'}{Math.abs(bal).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                                            </td>
+                                                            <td className="py-2.5 px-3 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleOpenRecordAdvance(site, carpenter.carpenterName)}
+                                                                    className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-black shadow-xs transition-all flex items-center gap-1 mx-auto"
+                                                                    title="Record Advance / Payment for this site"
+                                                                >
+                                                                    <Plus size={13} />
+                                                                    <span>+ Advance</span>
+                                                                </button>
+                                                            </td>
+                                                        </tr>
+                                                    );
+                                                })}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            );
+                        })}
+
+                        {filteredCarpenterPaymentLedger.length === 0 && (
+                            <div className="py-16 text-center text-slate-400 bg-white rounded-2xl border-2 border-slate-300">
+                                <Receipt size={36} className="mx-auto mb-2 opacity-30 text-amber-600" />
+                                <p className="font-bold text-slate-700 text-base">No Carpenter Payment Records Found</p>
+                                <p className="text-xs text-slate-400 mt-1">
+                                    Records logged in Carpenter Hub or Assign Site with financial values will appear here grouped by Carpenter.
+                                </p>
+                            </div>
+                        )}
                     </div>
                 </div>
             )}
@@ -2495,26 +3103,49 @@ const CarpenterManagement = () => {
                                             )}
                                         </div>
                                     </div>
-                                    <input
-                                        type="range"
-                                        min={editingDailyLog ? 0 : (targetAssignmentForLog?.progressPercentage || 0)}
-                                        max="100"
-                                        step="5"
-                                        value={dailyLogForm.progressPercentage}
-                                        onChange={(e) => {
-                                            const minProg = editingDailyLog ? 0 : (targetAssignmentForLog?.progressPercentage || 0);
-                                            const val = Math.max(minProg, parseInt(e.target.value, 10));
-                                            setDailyLogForm({
-                                                ...dailyLogForm,
-                                                progressPercentage: val,
-                                                markCompleted: val >= 100
-                                            });
-                                        }}
-                                        className="w-full accent-amber-600 cursor-pointer"
-                                    />
+                                    <div className="flex items-center gap-3">
+                                        <input
+                                            type="range"
+                                            min={editingDailyLog ? 0 : (targetAssignmentForLog?.progressPercentage || 0)}
+                                            max="100"
+                                            step="1"
+                                            value={dailyLogForm.progressPercentage}
+                                            onChange={(e) => {
+                                                const minProg = editingDailyLog ? 0 : (targetAssignmentForLog?.progressPercentage || 0);
+                                                const val = Math.max(minProg, Math.min(100, parseInt(e.target.value, 10) || minProg));
+                                                setDailyLogForm({
+                                                    ...dailyLogForm,
+                                                    progressPercentage: val,
+                                                    markCompleted: val >= 100
+                                                });
+                                            }}
+                                            className="flex-1 accent-amber-600 cursor-pointer h-2 bg-slate-200 rounded-lg"
+                                        />
+                                        <div className="flex items-center gap-1.5 flex-shrink-0">
+                                            <input
+                                                type="number"
+                                                min={editingDailyLog ? 0 : (targetAssignmentForLog?.progressPercentage || 0)}
+                                                max="100"
+                                                step="1"
+                                                value={dailyLogForm.progressPercentage}
+                                                onChange={(e) => {
+                                                    const minProg = editingDailyLog ? 0 : (targetAssignmentForLog?.progressPercentage || 0);
+                                                    const parsed = parseInt(e.target.value, 10);
+                                                    const val = isNaN(parsed) ? minProg : Math.max(minProg, Math.min(100, parsed));
+                                                    setDailyLogForm({
+                                                        ...dailyLogForm,
+                                                        progressPercentage: val,
+                                                        markCompleted: val >= 100
+                                                    });
+                                                }}
+                                                className="w-16 px-2 py-1.5 bg-white border-2 border-slate-300 rounded-xl font-mono font-black text-center text-sm text-slate-900 focus:border-amber-500 outline-none"
+                                            />
+                                            <span className="text-xs font-black text-slate-700">%</span>
+                                        </div>
+                                    </div>
                                     <div className="flex items-center justify-between flex-wrap gap-1">
                                         <div className="flex gap-1.5 flex-wrap">
-                                            {[5, 10, 20].map((inc) => {
+                                            {[1, 5, 10, 20].map((inc) => {
                                                 const currentBase = targetAssignmentForLog?.progressPercentage || 0;
                                                 const nextVal = Math.min(100, currentBase + inc);
                                                 return (
@@ -2549,7 +3180,7 @@ const CarpenterManagement = () => {
                                             </button>
                                         </div>
                                         <span className="text-[10px] text-slate-700 font-bold">
-                                            Progress adds forward (cannot reverse below {targetAssignmentForLog?.progressPercentage || 0}%)
+                                            Starts at {targetAssignmentForLog?.progressPercentage || 0}% and increases (cannot decrease below {targetAssignmentForLog?.progressPercentage || 0}%)
                                         </span>
                                     </div>
                                 </div>
@@ -3118,13 +3749,13 @@ const CarpenterManagement = () => {
                             </div>
 
                             <form onSubmit={handleChangeCarpenterSubmit} className="p-6 space-y-4">
-                                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-600">
-                                    <span className="font-bold text-slate-700 block">Current Active Carpenter:</span>
-                                    <span>{activeAssignmentDetails.carpenterName} ({activeAssignmentDetails.carpenterPhone || 'No phone'})</span>
+                                <div className="p-3.5 bg-amber-50/70 rounded-xl border border-amber-200 text-xs text-slate-800">
+                                    <span className="font-black text-slate-900 block uppercase tracking-wider text-[11px]">Current Active Carpenter:</span>
+                                    <span className="font-bold text-sm text-black">{activeAssignmentDetails.carpenterName} ({activeAssignmentDetails.carpenterPhone || 'No phone'})</span>
                                 </div>
 
                                 <div>
-                                    <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
+                                    <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
                                         New Carpenter Name *
                                     </label>
                                     <input
@@ -3133,12 +3764,12 @@ const CarpenterManagement = () => {
                                         value={changeCarpenterForm.newCarpenterName}
                                         onChange={(e) => setChangeCarpenterForm({ ...changeCarpenterForm, newCarpenterName: e.target.value })}
                                         placeholder="e.g. Suresh Babu"
-                                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
+                                        className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-black focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
                                     />
                                 </div>
 
                                 <div>
-                                    <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
+                                    <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
                                         New Carpenter Number (10 digit number) *
                                     </label>
                                     <input
@@ -3151,16 +3782,16 @@ const CarpenterManagement = () => {
                                             setChangeCarpenterForm({ ...changeCarpenterForm, newCarpenterPhone: digits });
                                         }}
                                         placeholder="e.g. 9840123456"
-                                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
+                                        className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-mono font-bold text-black focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
                                     />
-                                    <span className="text-[10px] text-slate-400 mt-0.5 block">
+                                    <span className="text-[10px] text-slate-600 font-bold mt-0.5 block">
                                         {changeCarpenterForm.newCarpenterPhone.length}/10 digits
                                         {changeCarpenterForm.newCarpenterPhone.length === 10 ? ' ✓' : ''}
                                     </span>
                                 </div>
 
                                 <div>
-                                    <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
+                                    <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
                                         Handover / Effective Date *
                                     </label>
                                     <input
@@ -3168,12 +3799,12 @@ const CarpenterManagement = () => {
                                         required
                                         value={changeCarpenterForm.handoverDate}
                                         onChange={(e) => setChangeCarpenterForm({ ...changeCarpenterForm, handoverDate: e.target.value })}
-                                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none"
+                                        className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-black outline-none"
                                     />
                                 </div>
 
                                 <div>
-                                    <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
+                                    <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
                                         Handover Reason / Notes
                                     </label>
                                     <input
@@ -3181,7 +3812,7 @@ const CarpenterManagement = () => {
                                         value={changeCarpenterForm.handoverReason}
                                         onChange={(e) => setChangeCarpenterForm({ ...changeCarpenterForm, handoverReason: e.target.value })}
                                         placeholder="e.g. Previous carpenter completed carcass, new carpenter for shutters"
-                                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
+                                        className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-medium text-black focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
                                     />
                                 </div>
 
@@ -3319,13 +3950,13 @@ const CarpenterManagement = () => {
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                                     <div>
                                         <div className="flex items-center justify-between mb-1">
-                                            <label className="text-[11px] font-black uppercase text-slate-500">
+                                            <label className="text-xs font-black uppercase tracking-wider text-slate-900">
                                                 AE Name
                                             </label>
                                             <button
                                                 type="button"
                                                 onClick={() => setIsCustomHubAE(!isCustomHubAE)}
-                                                className="text-[10px] font-bold text-amber-600 hover:text-amber-700 underline"
+                                                className="text-xs font-bold text-amber-800 hover:text-amber-950 underline"
                                             >
                                                 {isCustomHubAE ? '← Dropdown' : '+ Custom AE'}
                                             </button>
@@ -3337,7 +3968,7 @@ const CarpenterManagement = () => {
                                                 value={hubFormData.aeName}
                                                 onChange={(e) => setHubFormData({ ...hubFormData, aeName: e.target.value })}
                                                 placeholder="Type AE name..."
-                                                className="w-full px-3.5 py-2.5 bg-white border border-amber-300 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-amber-500 outline-none"
+                                                className="w-full px-3.5 py-2.5 bg-white border-2 border-amber-400 rounded-xl text-xs sm:text-sm font-black text-black focus:ring-2 focus:ring-amber-500 outline-none"
                                             />
                                         ) : (
                                             <select
@@ -3350,7 +3981,7 @@ const CarpenterManagement = () => {
                                                         setHubFormData({ ...hubFormData, aeName: e.target.value });
                                                     }
                                                 }}
-                                                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
+                                                className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-black text-slate-900 focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
                                             >
                                                 <option value="">-- Select AE Name --</option>
                                                 {modalHubAEOptions.map((ae) => (
@@ -3361,44 +3992,44 @@ const CarpenterManagement = () => {
                                         )}
                                     </div>
                                     <div>
-                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Carpenter Name *</label>
+                                        <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">Carpenter Name *</label>
                                         <input
                                             type="text"
                                             required
                                             value={hubFormData.carpenterName}
                                             onChange={(e) => setHubFormData({ ...hubFormData, carpenterName: e.target.value })}
                                             placeholder="e.g. Ramesh Kumar"
-                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-black focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
                                         />
                                     </div>
                                 </div>
 
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                                     <div>
-                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Client Name</label>
+                                        <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">Client Name</label>
                                         <input
                                             type="text"
                                             value={hubFormData.clientName}
                                             onChange={(e) => setHubFormData({ ...hubFormData, clientName: e.target.value })}
                                             placeholder="e.g. Mr. Senthil"
-                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-black focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
                                         />
                                     </div>
                                     <div>
-                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Site Name / Location</label>
+                                        <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">Site Name / Location</label>
                                         <input
                                             type="text"
                                             value={hubFormData.siteName}
                                             onChange={(e) => setHubFormData({ ...hubFormData, siteName: e.target.value })}
                                             placeholder="e.g. Perungudi Site 3"
-                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-black focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
                                         />
                                     </div>
                                 </div>
 
                                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                                     <div>
-                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">
+                                        <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
                                             Work Order (₹) *
                                         </label>
                                         <input
@@ -3417,13 +4048,13 @@ const CarpenterManagement = () => {
                                                 }));
                                             }}
                                             placeholder="e.g. 700000"
-                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold focus:bg-white outline-none"
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-mono font-black text-black focus:bg-white outline-none"
                                         />
                                     </div>
                                     <div>
-                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">
+                                        <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
                                             Leo sir Rate (0.09)
-                                            <span className="text-[9px] text-rose-700 font-bold ml-1">(0.09 of WO: ₹)</span>
+                                            <span className="text-[10px] text-rose-700 font-bold ml-1">(0.09 of WO: ₹)</span>
                                         </label>
                                         <input
                                             type="number"
@@ -3431,11 +4062,11 @@ const CarpenterManagement = () => {
                                             value={hubFormData.leoSirRate}
                                             onChange={(e) => setHubFormData({ ...hubFormData, leoSirRate: e.target.value })}
                                             placeholder={liveHubCalculations.leo > 0 ? String(liveHubCalculations.leo) : "Auto: 0.09 of WO"}
-                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold focus:bg-white outline-none text-rose-700"
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-mono font-black focus:bg-white outline-none text-rose-800"
                                         />
                                     </div>
                                     <div>
-                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">
+                                        <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
                                             Cookscape Rate (₹) *
                                         </label>
                                         <input
@@ -3445,11 +4076,11 @@ const CarpenterManagement = () => {
                                             value={hubFormData.cookscapeRate}
                                             onChange={(e) => setHubFormData({ ...hubFormData, cookscapeRate: e.target.value })}
                                             placeholder="e.g. 67000"
-                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold focus:bg-white outline-none text-teal-800"
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-mono font-black focus:bg-white outline-none text-teal-900"
                                         />
                                     </div>
                                     <div>
-                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">
+                                        <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
                                             Advance Paid (₹)
                                         </label>
                                         <input
@@ -3458,7 +4089,7 @@ const CarpenterManagement = () => {
                                             value={hubFormData.advance}
                                             onChange={(e) => setHubFormData({ ...hubFormData, advance: e.target.value })}
                                             placeholder="e.g. 83000"
-                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold focus:bg-white outline-none text-blue-800"
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-mono font-black focus:bg-white outline-none text-blue-900"
                                         />
                                     </div>
                                 </div>
@@ -3485,11 +4116,11 @@ const CarpenterManagement = () => {
 
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                                     <div>
-                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Status</label>
+                                        <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">Status</label>
                                         <select
                                             value={hubFormData.status}
                                             onChange={(e) => setHubFormData({ ...hubFormData, status: e.target.value })}
-                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none"
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-slate-900 outline-none"
                                         >
                                             {CARPENTER_HUB_STATUSES.map(s => (
                                                 <option key={s} value={s}>{s}</option>
@@ -3497,13 +4128,13 @@ const CarpenterManagement = () => {
                                         </select>
                                     </div>
                                     <div>
-                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Remarks</label>
+                                        <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">Remarks</label>
                                         <input
                                             type="text"
                                             value={hubFormData.remarks}
                                             onChange={(e) => setHubFormData({ ...hubFormData, remarks: e.target.value })}
                                             placeholder="e.g. Pending final shutter polish"
-                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white outline-none"
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-medium focus:bg-white outline-none"
                                         />
                                     </div>
                                 </div>
@@ -3808,6 +4439,155 @@ const CarpenterManagement = () => {
                                     )}
                                 </button>
                             </div>
+                        </motion.div>
+                    </div>
+                )}
+            </AnimatePresence>
+
+            {/* ========================================================= */}
+            {/* MODAL: RECORD ADVANCE / PAYMENT FOR CARPENTER             */}
+            {/* ========================================================= */}
+            <AnimatePresence>
+                {showRecordAdvanceModal && (
+                    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
+                        <motion.div
+                            initial={{ opacity: 0, scale: 0.95 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            exit={{ opacity: 0, scale: 0.95 }}
+                            className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-md overflow-hidden my-8"
+                        >
+                            <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between bg-amber-50/40">
+                                <div className="flex items-center gap-2.5">
+                                    <div className="w-9 h-9 rounded-xl bg-amber-600 text-white flex items-center justify-center shadow-md shadow-amber-500/20">
+                                        <Receipt size={18} />
+                                    </div>
+                                    <div>
+                                        <h3 className="font-black text-slate-900 text-base">
+                                            Record Carpenter Advance
+                                        </h3>
+                                        <p className="text-xs text-slate-500 font-bold">{advancePaymentForm.carpenterName}</p>
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowRecordAdvanceModal(false)}
+                                    className="p-2 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100 transition-colors"
+                                >
+                                    <X size={18} />
+                                </button>
+                            </div>
+
+                            <form onSubmit={handleSaveAdvancePayment} className="p-6 space-y-4">
+                                <div className="p-3.5 bg-slate-50 rounded-2xl border-2 border-slate-200 space-y-1.5 text-xs">
+                                    <div className="flex justify-between">
+                                        <span className="font-bold text-slate-600">Client / Site:</span>
+                                        <span className="font-black text-slate-900">{advancePaymentForm.clientSiteName || 'Site Project'}</span>
+                                    </div>
+                                    <div className="flex justify-between">
+                                        <span className="font-bold text-slate-600">Cookscape Contract Rate:</span>
+                                        <span className="font-mono font-black text-slate-900">
+                                            ₹{advancePaymentForm.currentCookscapeRate.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                        </span>
+                                    </div>
+                                    <div className="flex justify-between">
+                                        <span className="font-bold text-slate-600">Current Total Advance:</span>
+                                        <span className="font-mono font-black text-amber-800">
+                                            ₹{advancePaymentForm.currentAdvance.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                        </span>
+                                    </div>
+                                    <div className="flex justify-between pt-1 border-t border-slate-200">
+                                        <span className="font-bold text-slate-600">Current Balance:</span>
+                                        <span className="font-mono font-black text-emerald-800">
+                                            ₹{(advancePaymentForm.currentCookscapeRate - advancePaymentForm.currentAdvance).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
+                                        New Payment / Advance Amount (₹) *
+                                    </label>
+                                    <input
+                                        type="number"
+                                        required
+                                        min="1"
+                                        step="any"
+                                        placeholder="e.g. 15000"
+                                        value={advancePaymentForm.additionalPayment}
+                                        onChange={(e) => setAdvancePaymentForm({ ...advancePaymentForm, additionalPayment: e.target.value })}
+                                        className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-sm font-mono font-black text-black outline-none focus:bg-white focus:ring-2 focus:ring-amber-500"
+                                    />
+                                    {advancePaymentForm.additionalPayment && Number(advancePaymentForm.additionalPayment) > 0 && (
+                                        <div className="mt-2 p-2.5 bg-amber-50 rounded-xl border border-amber-300 text-xs flex justify-between items-center font-bold">
+                                            <span className="text-amber-950">New Total Advance:</span>
+                                            <span className="font-mono font-black text-amber-900">
+                                                ₹{(advancePaymentForm.currentAdvance + (Number(advancePaymentForm.additionalPayment) || 0)).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                            </span>
+                                        </div>
+                                    )}
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                                    <div>
+                                        <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
+                                            Payment Date *
+                                        </label>
+                                        <input
+                                            type="date"
+                                            required
+                                            value={advancePaymentForm.paymentDate}
+                                            onChange={(e) => setAdvancePaymentForm({ ...advancePaymentForm, paymentDate: e.target.value })}
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-black outline-none focus:bg-white focus:ring-2 focus:ring-amber-500"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
+                                            Payment Mode
+                                        </label>
+                                        <select
+                                            value={advancePaymentForm.paymentMode}
+                                            onChange={(e) => setAdvancePaymentForm({ ...advancePaymentForm, paymentMode: e.target.value })}
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-black outline-none focus:bg-white focus:ring-2 focus:ring-amber-500"
+                                        >
+                                            <option value="Bank Transfer">Bank Transfer (IMPS/NEFT)</option>
+                                            <option value="UPI / GPay">UPI / GPay / PhonePe</option>
+                                            <option value="Cash">Cash</option>
+                                            <option value="Cheque">Cheque</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
+                                        Notes / Reference (Optional)
+                                    </label>
+                                    <input
+                                        type="text"
+                                        placeholder="e.g. UTR / Txn number, carcass milestone advance..."
+                                        value={advancePaymentForm.paymentNotes}
+                                        onChange={(e) => setAdvancePaymentForm({ ...advancePaymentForm, paymentNotes: e.target.value })}
+                                        className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-medium text-black outline-none focus:bg-white focus:ring-2 focus:ring-amber-500"
+                                    />
+                                </div>
+
+                                <div className="pt-3 flex items-center justify-end gap-2 border-t border-slate-100">
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowRecordAdvanceModal(false)}
+                                        className="px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors"
+                                    >
+                                        Cancel
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        disabled={isSubmittingAdvancePayment}
+                                        className="px-5 py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl shadow-md transition-all flex items-center gap-1.5"
+                                    >
+                                        <Receipt size={14} />
+                                        <span>{isSubmittingAdvancePayment ? 'Recording...' : 'Record Payment'}</span>
+                                    </button>
+                                </div>
+                            </form>
                         </motion.div>
                     </div>
                 )}
