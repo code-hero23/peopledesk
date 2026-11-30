@@ -785,9 +785,13 @@ const CarpenterManagement = () => {
             const wo = Number(r.workOrderValue) || 0;
             const cs = Number(r.cookscapeRate) || 0;
             const adv = Number(r.advance) || 0;
-            // Benchmark: Leo sir Rate is 9% of work order value unless specified
-            const leo = r.leoSirRate !== undefined && r.leoSirRate !== null ? Number(r.leoSirRate) : (wo * 0.09);
-            const bal = r.balance !== undefined && r.balance !== null ? Number(r.balance) : (cs - adv);
+            // Exact formulas:
+            // 1. Leo sir Rate is 0.09 (9%) of Work Order value as currency value
+            const leo = (r.leoSirRate != null && !isNaN(Number(r.leoSirRate)) && Number(r.leoSirRate) > 0)
+                ? Number(r.leoSirRate)
+                : (wo * 0.09);
+            // 2. Balance is Cookscape Rate - Advance
+            const bal = cs - adv;
 
             totalWO += wo;
             totalLeo += leo;
@@ -866,9 +870,11 @@ const CarpenterManagement = () => {
         const wo = parseFloat(hubFormData.workOrderValue) || 0;
         const cs = parseFloat(hubFormData.cookscapeRate) || 0;
         const adv = parseFloat(hubFormData.advance) || 0;
-        const leo = hubFormData.leoSirRate !== undefined && hubFormData.leoSirRate !== ''
+        // Exact formula: Leo sir Rate is 0.09 (9%) of Work Order value as currency value
+        const leo = hubFormData.leoSirRate !== undefined && hubFormData.leoSirRate !== '' && parseFloat(hubFormData.leoSirRate) > 0
             ? parseFloat(hubFormData.leoSirRate)
             : (wo * 0.09);
+        // Balance is Cookscape Rate - Advance
         const bal = cs - adv;
         return { leo, bal };
     }, [hubFormData.workOrderValue, hubFormData.cookscapeRate, hubFormData.advance, hubFormData.leoSirRate]);
@@ -894,13 +900,15 @@ const CarpenterManagement = () => {
     const handleOpenHubEdit = (record) => {
         setEditingHubRecord(record);
         setIsCustomHubAE(false);
+        const woVal = record.workOrderValue ?? '';
+        const leoVal = record.leoSirRate ?? (woVal ? (Number(woVal) * 0.09) : '');
         setHubFormData({
             aeName: record.aeName || '',
             clientName: record.clientName || '',
             siteName: record.siteName || '',
             carpenterName: record.carpenterName || '',
-            workOrderValue: record.workOrderValue ?? '',
-            leoSirRate: record.leoSirRate ?? '',
+            workOrderValue: woVal,
+            leoSirRate: leoVal,
             cookscapeRate: record.cookscapeRate ?? '',
             advance: record.advance ?? '',
             remarks: record.remarks || '',
@@ -913,11 +921,28 @@ const CarpenterManagement = () => {
         e.preventDefault();
         try {
             setIsSubmittingHub(true);
+            const woVal = parseFloat(hubFormData.workOrderValue) || 0;
+            const csVal = parseFloat(hubFormData.cookscapeRate) || 0;
+            const advVal = parseFloat(hubFormData.advance) || 0;
+            const computedLeo = hubFormData.leoSirRate !== undefined && hubFormData.leoSirRate !== '' && parseFloat(hubFormData.leoSirRate) > 0
+                ? parseFloat(hubFormData.leoSirRate)
+                : (woVal * 0.09);
+            const computedBal = csVal - advVal;
+
+            const payload = {
+                ...hubFormData,
+                workOrderValue: woVal,
+                leoSirRate: computedLeo,
+                cookscapeRate: csVal,
+                advance: advVal,
+                balance: computedBal
+            };
+
             if (editingHubRecord) {
-                await dispatch(updateCarpenterRecord({ id: editingHubRecord.id, data: hubFormData })).unwrap();
+                await dispatch(updateCarpenterRecord({ id: editingHubRecord.id, data: payload })).unwrap();
                 toast.success('Carpenter Hub record updated successfully');
             } else {
-                await dispatch(createCarpenterRecord(hubFormData)).unwrap();
+                await dispatch(createCarpenterRecord(payload)).unwrap();
                 toast.success('Carpenter Hub record created successfully');
             }
             setShowHubModal(false);
@@ -1638,12 +1663,27 @@ const CarpenterManagement = () => {
                                                                                 <ArrowUpRight size={12} />
                                                                             </button>
                                                                         </div>
-                                                                        <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-xs font-mono">
-                                                                            <div><span className="text-slate-700 font-black font-sans text-[10px] block">WO Value</span> <strong className="text-black font-black">{formatCurrency(hubRec.workOrderValue)}</strong></div>
-                                                                            <div><span className="text-slate-700 font-black font-sans text-[10px] block">Advance</span> <strong className="text-blue-950 font-black">{formatCurrency(hubRec.advance)}</strong></div>
-                                                                            <div><span className="text-slate-700 font-black font-sans text-[10px] block">CS Rate</span> <strong className="text-teal-950 font-black">{formatCurrency(hubRec.cookscapeRate)}</strong></div>
-                                                                            <div><span className="text-slate-700 font-black font-sans text-[10px] block">Balance</span> <strong className={hubRec.balance < 0 ? 'text-rose-900 font-black' : 'text-emerald-950 font-black'}>{formatCurrency(hubRec.balance)}</strong></div>
-                                                                        </div>
+                                                                        {(() => {
+                                                                            const recWO = Number(hubRec.workOrderValue) || 0;
+                                                                            const recLeo = (hubRec.leoSirRate != null && !isNaN(Number(hubRec.leoSirRate)) && Number(hubRec.leoSirRate) > 0)
+                                                                                ? Number(hubRec.leoSirRate)
+                                                                                : (recWO * 0.09);
+                                                                            const recCS = Number(hubRec.cookscapeRate) || 0;
+                                                                            const recAdv = Number(hubRec.advance) || 0;
+                                                                            const recBal = recCS - recAdv;
+                                                                            return (
+                                                                                <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-xs font-mono">
+                                                                                    <div><span className="text-slate-700 font-black font-sans text-[10px] block">WO Value</span> <strong className="text-black font-black">{formatCurrency(recWO)}</strong></div>
+                                                                                    <div><span className="text-slate-700 font-black font-sans text-[10px] block">Leo sir (0.09)</span> <strong className="text-rose-900 font-black">{formatCurrency(recLeo)}</strong></div>
+                                                                                    <div><span className="text-slate-700 font-black font-sans text-[10px] block">CS Rate</span> <strong className="text-teal-950 font-black">{formatCurrency(recCS)}</strong></div>
+                                                                                    <div><span className="text-slate-700 font-black font-sans text-[10px] block">Advance</span> <strong className="text-blue-950 font-black">{formatCurrency(recAdv)}</strong></div>
+                                                                                    <div className="col-span-2 pt-1 border-t border-emerald-200/60 flex items-center justify-between">
+                                                                                        <span className="text-slate-700 font-black font-sans text-[10px]">Balance (CS - Adv)</span> 
+                                                                                        <strong className={recBal < 0 ? 'text-rose-900 font-black' : 'text-emerald-950 font-black'}>{formatCurrency(recBal)}</strong>
+                                                                                    </div>
+                                                                                </div>
+                                                                            );
+                                                                        })()}
                                                                     </div>
                                                                 );
                                                             }
@@ -1885,7 +1925,16 @@ const CarpenterManagement = () => {
                                 <tbody className="divide-y divide-slate-200">
                                     {filteredHubRecords.map((item, index) => {
                                         const linkedAssign = findLinkedAssignment(item);
-                                        const balNum = Number(item.balance) || 0;
+                                        const woVal = Number(item.workOrderValue) || 0;
+                                        // Exact formulas:
+                                        // 1. Leo sir Rate is 0.09 (9%) of Work Order value as currency value
+                                        const leoVal = (item.leoSirRate != null && !isNaN(Number(item.leoSirRate)) && Number(item.leoSirRate) > 0)
+                                            ? Number(item.leoSirRate)
+                                            : (woVal * 0.09);
+                                        const csVal = Number(item.cookscapeRate) || 0;
+                                        const advVal = Number(item.advance) || 0;
+                                        // 2. Balance is Cookscape Rate - Advance
+                                        const balVal = csVal - advVal;
                                         return (
                                             <tr key={item.id} className="hover:bg-amber-50/40 transition-colors border-b border-slate-200">
                                                 <td className="py-4 px-4 text-center text-slate-800 font-mono font-black text-sm">
@@ -1914,28 +1963,28 @@ const CarpenterManagement = () => {
                                                 </td>
 
                                                 <td className="py-4 px-4 text-right font-mono font-black text-base sm:text-lg text-black bg-rose-50/40 border-l-2 border-rose-200">
-                                                    {formatCurrency(item.workOrderValue)}
+                                                    {formatCurrency(woVal)}
                                                 </td>
 
-                                                <td className="py-4 px-4 text-right font-mono font-black text-base sm:text-lg text-rose-900 bg-rose-50/40">
-                                                    {formatCurrency(item.leoSirRate || (item.workOrderValue * 0.09))}
+                                                <td className="py-4 px-4 text-right font-mono font-black text-base sm:text-lg text-rose-900 bg-rose-50/40" title={`0.09 of ${formatCurrency(woVal)}`}>
+                                                    {formatCurrency(leoVal)}
                                                 </td>
 
                                                 <td className="py-4 px-4 text-right font-mono font-black text-base sm:text-lg text-teal-950 bg-rose-50/40">
-                                                    {formatCurrency(item.cookscapeRate)}
+                                                    {formatCurrency(csVal)}
                                                 </td>
 
                                                 <td className="py-4 px-4 text-right font-mono font-black text-base sm:text-lg text-blue-950 bg-rose-50/40">
-                                                    {formatCurrency(item.advance)}
+                                                    {formatCurrency(advVal)}
                                                 </td>
 
                                                 <td className="py-4 px-4 text-right font-mono font-black text-base sm:text-lg bg-rose-50/40 border-r-2 border-rose-200">
                                                     <span className={`inline-block px-2.5 py-1 rounded-lg font-mono ${
-                                                        balNum < 0
+                                                        balVal < 0
                                                             ? 'text-rose-900 bg-rose-100 border border-rose-400 font-black'
                                                             : 'text-emerald-950 bg-emerald-100 border border-emerald-400 font-black'
                                                     }`}>
-                                                        {formatCurrency(item.balance)}
+                                                        {formatCurrency(balVal)}
                                                     </span>
                                                 </td>
 
@@ -2821,30 +2870,41 @@ const CarpenterManagement = () => {
                                                                 {linkedHub.status || 'Active'}
                                                             </span>
                                                         </div>
-                                                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-1 text-xs">
-                                                            <div>
-                                                                <span className="text-[10px] text-slate-400 font-bold uppercase block">Work Order</span>
-                                                                <span className="font-mono font-black text-slate-800 text-sm">{formatCurrency(linkedHub.workOrderValue)}</span>
-                                                            </div>
-                                                            <div>
-                                                                <span className="text-[10px] text-slate-400 font-bold uppercase block">Leo sir Rate (9%)</span>
-                                                                <span className="font-mono font-black text-rose-600 text-sm">{formatCurrency(linkedHub.leoSirRate || (linkedHub.workOrderValue * 0.09))}</span>
-                                                            </div>
-                                                            <div>
-                                                                <span className="text-[10px] text-slate-400 font-bold uppercase block">Cookscape Rate</span>
-                                                                <span className="font-mono font-black text-teal-700 text-sm">{formatCurrency(linkedHub.cookscapeRate)}</span>
-                                                            </div>
-                                                            <div>
-                                                                <span className="text-[10px] text-slate-400 font-bold uppercase block">Advance Paid</span>
-                                                                <span className="font-mono font-black text-blue-700 text-sm">{formatCurrency(linkedHub.advance)}</span>
-                                                            </div>
-                                                            <div>
-                                                                <span className="text-[10px] text-slate-400 font-bold uppercase block">Balance Payable</span>
-                                                                <span className={`font-mono font-black text-sm ${linkedHub.balance < 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
-                                                                    {formatCurrency(linkedHub.balance)}
-                                                                </span>
-                                                            </div>
-                                                        </div>
+                                                        {(() => {
+                                                            const dWO = Number(linkedHub.workOrderValue) || 0;
+                                                            const dLeo = (linkedHub.leoSirRate != null && !isNaN(Number(linkedHub.leoSirRate)) && Number(linkedHub.leoSirRate) > 0)
+                                                                ? Number(linkedHub.leoSirRate)
+                                                                : (dWO * 0.09);
+                                                            const dCS = Number(linkedHub.cookscapeRate) || 0;
+                                                            const dAdv = Number(linkedHub.advance) || 0;
+                                                            const dBal = dCS - dAdv;
+                                                            return (
+                                                                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-1 text-xs">
+                                                                    <div>
+                                                                        <span className="text-[10px] text-slate-400 font-bold uppercase block">Work Order</span>
+                                                                        <span className="font-mono font-black text-slate-800 text-sm">{formatCurrency(dWO)}</span>
+                                                                    </div>
+                                                                    <div>
+                                                                        <span className="text-[10px] text-slate-400 font-bold uppercase block">Leo sir Rate (0.09)</span>
+                                                                        <span className="font-mono font-black text-rose-600 text-sm">{formatCurrency(dLeo)}</span>
+                                                                    </div>
+                                                                    <div>
+                                                                        <span className="text-[10px] text-slate-400 font-bold uppercase block">Cookscape Rate</span>
+                                                                        <span className="font-mono font-black text-teal-700 text-sm">{formatCurrency(dCS)}</span>
+                                                                    </div>
+                                                                    <div>
+                                                                        <span className="text-[10px] text-slate-400 font-bold uppercase block">Advance Paid</span>
+                                                                        <span className="font-mono font-black text-blue-700 text-sm">{formatCurrency(dAdv)}</span>
+                                                                    </div>
+                                                                    <div>
+                                                                        <span className="text-[10px] text-slate-400 font-bold uppercase block">Balance (CS - Adv)</span>
+                                                                        <span className={`font-mono font-black text-sm ${dBal < 0 ? 'text-rose-600 font-black' : 'text-emerald-700 font-black'}`}>
+                                                                            {formatCurrency(dBal)}
+                                                                        </span>
+                                                                    </div>
+                                                                </div>
+                                                            );
+                                                        })()}
                                                         {linkedHub.remarks && (
                                                             <div className="text-[11px] text-slate-600 italic pt-1.5 border-t border-emerald-200/70">
                                                                 <strong>Hub Remarks:</strong> {linkedHub.remarks}
@@ -3350,12 +3410,11 @@ const CarpenterManagement = () => {
                                                 const val = e.target.value;
                                                 const num = parseFloat(val) || 0;
                                                 const autoLeo = num > 0 ? String(Math.round(num * 0.09 * 100) / 100) : '';
-                                                setHubFormData({
-                                                    ...hubFormData,
+                                                setHubFormData(prev => ({
+                                                    ...prev,
                                                     workOrderValue: val,
-                                                    leoSirRate: hubFormData.leoSirRate ? hubFormData.leoSirRate : autoLeo,
-                                                    cookscapeRate: hubFormData.cookscapeRate ? hubFormData.cookscapeRate : autoLeo
-                                                });
+                                                    leoSirRate: autoLeo
+                                                }));
                                             }}
                                             placeholder="e.g. 700000"
                                             className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold focus:bg-white outline-none"
@@ -3363,16 +3422,16 @@ const CarpenterManagement = () => {
                                     </div>
                                     <div>
                                         <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">
-                                            Leo sir Rate (₹)
-                                            <span className="text-[9px] text-teal-600 font-bold ml-1">(9% Bench)</span>
+                                            Leo sir Rate (0.09)
+                                            <span className="text-[9px] text-rose-700 font-bold ml-1">(0.09 of WO: ₹)</span>
                                         </label>
                                         <input
                                             type="number"
                                             step="0.01"
                                             value={hubFormData.leoSirRate}
                                             onChange={(e) => setHubFormData({ ...hubFormData, leoSirRate: e.target.value })}
-                                            placeholder="Auto 9% = 0"
-                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold focus:bg-white outline-none text-teal-700"
+                                            placeholder={liveHubCalculations.leo > 0 ? String(liveHubCalculations.leo) : "Auto: 0.09 of WO"}
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold focus:bg-white outline-none text-rose-700"
                                         />
                                     </div>
                                     <div>
@@ -3386,7 +3445,7 @@ const CarpenterManagement = () => {
                                             value={hubFormData.cookscapeRate}
                                             onChange={(e) => setHubFormData({ ...hubFormData, cookscapeRate: e.target.value })}
                                             placeholder="e.g. 67000"
-                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold focus:bg-white outline-none"
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold focus:bg-white outline-none text-teal-800"
                                         />
                                     </div>
                                     <div>
@@ -3399,26 +3458,26 @@ const CarpenterManagement = () => {
                                             value={hubFormData.advance}
                                             onChange={(e) => setHubFormData({ ...hubFormData, advance: e.target.value })}
                                             placeholder="e.g. 83000"
-                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold focus:bg-white outline-none"
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold focus:bg-white outline-none text-blue-800"
                                         />
                                     </div>
                                 </div>
 
                                 {/* Live Calculations Box */}
-                                <div className="p-3 bg-amber-50/70 rounded-xl border border-amber-200/80 flex items-center justify-between text-xs font-mono">
+                                <div className="p-3.5 bg-amber-50/90 rounded-xl border-2 border-amber-300 flex items-center justify-between text-xs font-mono">
                                     <div>
-                                        <span className="text-[10px] text-slate-500 uppercase font-sans font-bold block">
-                                            Calculated Balance (CS - Advance)
+                                        <span className="text-[10px] text-slate-700 uppercase font-sans font-black block">
+                                            Calculated Balance (Cookscape Rate - Advance)
                                         </span>
-                                        <span className={`font-black text-sm ${liveHubCalculations.bal < 0 ? 'text-rose-600 bg-rose-100 px-1.5 py-0.5 rounded' : 'text-slate-800'}`}>
+                                        <span className={`font-black text-base ${liveHubCalculations.bal < 0 ? 'text-rose-900 bg-rose-100 px-2 py-0.5 rounded border border-rose-300' : 'text-emerald-950 bg-emerald-100 px-2 py-0.5 rounded border border-emerald-300'}`}>
                                             {formatCurrency(liveHubCalculations.bal)}
                                         </span>
                                     </div>
                                     <div className="text-right">
-                                        <span className="text-[10px] text-slate-500 uppercase font-sans font-bold block">
-                                            Leo sir Rate (9% Benchmark)
+                                        <span className="text-[10px] text-slate-700 uppercase font-sans font-black block">
+                                            Leo sir Rate (0.09 of Work Order)
                                         </span>
-                                        <span className="font-black text-sm text-teal-700">
+                                        <span className="font-black text-base text-rose-900 font-mono">
                                             {formatCurrency(liveHubCalculations.leo)}
                                         </span>
                                     </div>
@@ -3707,7 +3766,7 @@ const CarpenterManagement = () => {
                                             <div className="text-xs text-slate-700 space-y-0.5">
                                                 <p className="font-bold text-slate-800">Instant Dual Tab Reflection:</p>
                                                 <p className="text-[11px] text-slate-500">
-                                                    1. <strong>Carpenter Hub:</strong> Recorded with Work Order Value, 10% Leo Sir Rate & CS Rate ledger.<br />
+                                                    1. <strong>Carpenter Hub:</strong> Recorded with Work Order Value, 0.09 (9%) Leo Sir Rate & CS Rate ledger.<br />
                                                     2. <strong>Assign Site:</strong> Listed as an assignable project site ready for carpenter allocation & daily work logs.
                                                 </p>
                                             </div>

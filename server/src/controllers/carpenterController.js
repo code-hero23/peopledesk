@@ -43,7 +43,30 @@ const getCarpenterRecords = async (req, res) => {
         const records = await prisma.carpenterRecord.findMany({
             orderBy: { createdAt: 'desc' }
         });
-        res.json(records);
+
+        // Ensure dynamic consistency with the exact Excel formula:
+        // 1. Leo sir Rate = 0.09 (9%) of Work Order value
+        // 2. Balance = Cookscape Rate - Advance
+        const computedRecords = records.map(record => {
+            const wo = Number(record.workOrderValue) || 0;
+            const leo = (record.leoSirRate != null && !isNaN(Number(record.leoSirRate)) && Number(record.leoSirRate) > 0)
+                ? Number(record.leoSirRate)
+                : (wo * 0.09);
+            const cs = Number(record.cookscapeRate) || 0;
+            const adv = Number(record.advance) || 0;
+            const bal = cs - adv;
+
+            return {
+                ...record,
+                workOrderValue: wo,
+                leoSirRate: leo,
+                cookscapeRate: cs,
+                advance: adv,
+                balance: bal
+            };
+        });
+
+        res.json(computedRecords);
     } catch (error) {
         console.error(error);
         res.status(500).json({ message: 'Server Error', error: error.message });
@@ -64,10 +87,12 @@ const createCarpenterRecord = async (req, res) => {
         const csRate = parseFloat(cookscapeRate) || 0;
         const adv = parseFloat(advance) || 0;
         
-        // Auto-calculations: Leo sir Rate is benchmark 9% of Work Order value unless custom overridden
-        const leoSirRate = req.body.leoSirRate !== undefined && req.body.leoSirRate !== null && req.body.leoSirRate !== ''
+        // Exact formulas:
+        // Leo sir Rate: 0.09 of Work Order value (or custom positive value if specified)
+        const leoSirRate = req.body.leoSirRate !== undefined && req.body.leoSirRate !== null && req.body.leoSirRate !== '' && parseFloat(req.body.leoSirRate) > 0
             ? parseFloat(req.body.leoSirRate)
             : (woValue * 0.09);
+        // Balance: Cookscape Rate - Advance
         const balance = csRate - adv;
 
         const record = await prisma.carpenterRecord.create({
@@ -107,10 +132,12 @@ const updateCarpenterRecord = async (req, res) => {
         const csRate = parseFloat(cookscapeRate) || 0;
         const adv = parseFloat(advance) || 0;
         
-        // Auto-calculations: Leo sir Rate is benchmark 9% of Work Order value unless custom overridden
-        const leoSirRate = req.body.leoSirRate !== undefined && req.body.leoSirRate !== null && req.body.leoSirRate !== ''
+        // Exact formulas:
+        // Leo sir Rate: 0.09 of Work Order value (or custom positive value if specified)
+        const leoSirRate = req.body.leoSirRate !== undefined && req.body.leoSirRate !== null && req.body.leoSirRate !== '' && parseFloat(req.body.leoSirRate) > 0
             ? parseFloat(req.body.leoSirRate)
             : (woValue * 0.09);
+        // Balance: Cookscape Rate - Advance
         const balance = csRate - adv;
 
         const record = await prisma.carpenterRecord.update({
@@ -185,16 +212,24 @@ const exportCarpenterRecords = async (req, res) => {
         ];
 
         records.forEach(record => {
+            const wo = Number(record.workOrderValue) || 0;
+            const leo = (record.leoSirRate != null && !isNaN(Number(record.leoSirRate)) && Number(record.leoSirRate) > 0)
+                ? Number(record.leoSirRate)
+                : (wo * 0.09);
+            const cs = Number(record.cookscapeRate) || 0;
+            const adv = Number(record.advance) || 0;
+            const bal = cs - adv;
+
             const row = worksheet.addRow({
                 aeName: record.aeName || '',
                 clientName: record.clientName || '',
                 siteName: record.siteName || '',
                 carpenterName: record.carpenterName || '',
-                workOrderValue: Number(record.workOrderValue) || 0,
-                leoSirRate: Number(record.leoSirRate) || 0,
-                cookscapeRate: Number(record.cookscapeRate) || 0,
-                advance: Number(record.advance) || 0,
-                balance: Number(record.balance) || 0,
+                workOrderValue: wo,
+                leoSirRate: leo,
+                cookscapeRate: cs,
+                advance: adv,
+                balance: bal,
                 status: record.status || '',
                 remarks: record.remarks || ''
             });

@@ -246,8 +246,8 @@ const createAssignment = async (req, res) => {
             const valNum = parseFloat(String(rawWO).replace(/[^0-9.-]/g, ''));
             if (!isNaN(valNum) && valNum > 0) {
                 try {
-                    // Leo sir Rate benchmark is 9% of customer work order value
-                    const leo = req.body.leoSirRate !== undefined && req.body.leoSirRate !== null && req.body.leoSirRate !== ''
+                    // Exact formulas: Leo sir Rate is 0.09 (9%) of Work Order value
+                    const leo = req.body.leoSirRate !== undefined && req.body.leoSirRate !== null && req.body.leoSirRate !== '' && parseFloat(req.body.leoSirRate) > 0
                         ? parseFloat(req.body.leoSirRate)
                         : (valNum * 0.09);
                     // Cookscape Rate is the agreed carpenter labour contract rate (defaults to 9% labour benchmark)
@@ -255,6 +255,7 @@ const createAssignment = async (req, res) => {
                         ? parseFloat(req.body.cookscapeRate)
                         : leo;
                     const adv = req.body.advance ? parseFloat(req.body.advance) : 0;
+                    // Balance is Cookscape Rate - Advance
                     const bal = csRate - adv;
 
                     const hubRec = await prisma.carpenterRecord.create({
