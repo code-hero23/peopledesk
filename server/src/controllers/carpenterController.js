@@ -1,41 +1,35 @@
 const prisma = require('../config/prisma');
 const ExcelJS = require('exceljs');
 
-// Helper to check for COO/AM/Admin/Vendor Management roles (View & Export access)
-const isAuthorized = (user) => {
+// 1. Admin helper
+const isAdmin = (user) => {
+    if (!user) return false;
+    const role = (user.role || '').toUpperCase();
+    return role === 'ADMIN' || role === 'SUPER_ADMIN';
+};
+
+// 2. Chief Executive Operator helper (COO, CEO, Business Head, Chief Operational Officer, Executive Operator)
+const isChiefExecutive = (user) => {
     if (!user) return false;
     const role = (user.role || '').toUpperCase();
     const desig = (user.designation || '').toUpperCase();
     const email = (user.email || '').toLowerCase();
 
-    // Standard PeopleDesk Vendor Management
-    if (desig.includes('VENDOR') && role !== 'WALL2WALL_EMPLOYEE') return true;
-
-    if (user.role === 'ADMIN' || user.role === 'ACCOUNTS_MANAGER' || user.role === 'SUPER_ADMIN') return true;
-    if (user.role === 'BUSINESS_HEAD') {
-        return desig === 'COO' || desig.includes('CHIEF OPERATIONAL OFFICER') || email === 'designs.cookscape@gmail.com';
-    }
-    if (email === 'designs.cookscape@gmail.com') return true;
+    if (role === 'BUSINESS_HEAD' || role === 'ACCOUNTS_MANAGER') return true;
+    if (['COO', 'CEO', 'BH'].includes(desig)) return true;
+    if (desig.includes('CHIEF') || desig.includes('OPERAT') || desig.includes('EXECUTIVE')) return true;
+    if (email === 'designs.cookscape@gmail.com' || email === 'bh@cookscape.com') return true;
     return false;
 };
 
-// Helper to check for modification access (Admin is view-only)
+// Carpenter Hub read/export authorized for: 1. Admin, 2. Chief Executive Operator
+const isAuthorized = (user) => {
+    return isAdmin(user) || isChiefExecutive(user);
+};
+
+// Carpenter Hub CRUD authorized for: 1. Admin, 2. Chief Executive Operator
 const canEditCarpenter = (user) => {
-    if (!user) return false;
-    const role = (user.role || '').toUpperCase();
-    const desig = (user.designation || '').toUpperCase();
-    const email = (user.email || '').toLowerCase();
-
-    // Standard PeopleDesk Vendor Management can create/edit carpenter hub records
-    if (desig.includes('VENDOR') && role !== 'WALL2WALL_EMPLOYEE') return true;
-
-    if (user.role === 'ADMIN') return false; // Admin has view-only access
-    if (user.role === 'ACCOUNTS_MANAGER') return true;
-    if (user.role === 'BUSINESS_HEAD') {
-        return desig === 'COO' || desig.includes('CHIEF OPERATIONAL OFFICER') || email === 'designs.cookscape@gmail.com';
-    }
-    if (email === 'designs.cookscape@gmail.com') return true;
-    return false;
+    return isAdmin(user) || isChiefExecutive(user);
 };
 
 // @desc    Get all carpenter records

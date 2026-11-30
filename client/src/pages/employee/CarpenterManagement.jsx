@@ -189,11 +189,39 @@ const CarpenterManagement = () => {
         headers: { Authorization: `Bearer ${user?.token}` }
     }), [user?.token]);
 
-    // Permissions check
-    const isVendorManagement = (user?.designation || '').toUpperCase().includes('VENDOR') && user?.role !== 'WALL2WALL_EMPLOYEE';
-    const isManagement = ['ADMIN', 'SUPER_ADMIN', 'BUSINESS_HEAD', 'HR', 'ACCOUNTS_MANAGER'].includes(user?.role) ||
-        (user?.designation || '').toUpperCase() === 'COO';
-    const canManage = isVendorManagement || isManagement;
+    // =========================================================================
+    // 3 USER PERSONAS PERMISSIONS
+    // 1. Admin: CRUD assign site, CRUD carpenter hub, view all financial columns
+    // 2. Chief Executive Operator (COO, CEO, BH, Chief Operational Officer): CRUD assign site, CRUD carpenter hub, view all financial columns
+    // 3. Vendor Management (VENDOR-MANAGEMENT): CRUD assign site, HIDE financial hub columns
+    // =========================================================================
+    const userRole = (user?.role || '').toUpperCase();
+    const userDesig = (user?.designation || '').toUpperCase().trim();
+    const userEmail = (user?.email || '').toLowerCase();
+
+    // User 1: Admin
+    const isAdmin = userRole === 'ADMIN' || userRole === 'SUPER_ADMIN';
+
+    // User 2: Chief Executive Operator (COO, CEO, Business Head, Chief Operational Officer, Executive Operator)
+    const isChiefExecutive = userRole === 'BUSINESS_HEAD' ||
+        ['COO', 'CEO', 'BH'].includes(userDesig) ||
+        userDesig.includes('CHIEF') ||
+        userDesig.includes('EXECUTIVE') ||
+        userDesig.includes('OPERAT') ||
+        userEmail === 'designs.cookscape@gmail.com' ||
+        userEmail === 'bh@cookscape.com';
+
+    // User 3: Vendor Management
+    const isVendorManagement = userDesig.includes('VENDOR') && userRole !== 'WALL2WALL_EMPLOYEE';
+
+    // Functional capability gates:
+    // User 1, 2, and 3 all have CRUD on Assign Site
+    const canCrudAssignSite = isAdmin || isChiefExecutive || isVendorManagement;
+    // Only User 1 (Admin) & User 2 (Chief Executive Operator) have CRUD on Carpenter Hub
+    const canCrudCarpenterHub = isAdmin || isChiefExecutive;
+    // Hub financials column is visible only to Admin & Chief Executive Operator; HIDDEN for Vendor Management
+    const canViewHubFinancials = isAdmin || isChiefExecutive;
+    const canManage = canCrudAssignSite;
 
     // Fetch AE list from site-assignments
     const fetchAEList = async () => {
@@ -245,22 +273,28 @@ const CarpenterManagement = () => {
     useEffect(() => {
         if (user?.token) {
             fetchSiteAssignments();
-            dispatch(getCarpenterRecords());
+            if (canCrudCarpenterHub) {
+                dispatch(getCarpenterRecords());
+            }
             fetchAEList();
             fetchSystemProjects();
         }
         return () => {
             dispatch(resetCarpenter());
         };
-    }, [user?.token]);
+    }, [user?.token, canCrudCarpenterHub]);
 
     useEffect(() => {
+        if (!canCrudCarpenterHub && activeTab === 'CARPENTER_HUB') {
+            setActiveTab('ASSIGN_SITE');
+            return;
+        }
         if (user?.token && activeTab === 'ASSIGN_SITE') {
             fetchSiteAssignments();
-        } else if (user?.token && activeTab === 'CARPENTER_HUB') {
+        } else if (user?.token && activeTab === 'CARPENTER_HUB' && canCrudCarpenterHub) {
             dispatch(getCarpenterRecords());
         }
-    }, [activeTab, statusFilter]);
+    }, [activeTab, statusFilter, canCrudCarpenterHub]);
 
     // Debounced search for Assign Site
     useEffect(() => {
@@ -1002,7 +1036,7 @@ const CarpenterManagement = () => {
                         <div className="flex items-center gap-2">
                             <h1 className="text-xl sm:text-2xl font-black text-slate-800 tracking-tight">Carpenter Manager</h1>
                             <span className="text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
-                                Vendor Management
+                                {isAdmin ? 'Admin' : isChiefExecutive ? 'Chief Executive Operator' : 'Vendor Management'}
                             </span>
                         </div>
                         <p className="text-xs sm:text-sm text-slate-500 font-medium">
@@ -1018,7 +1052,7 @@ const CarpenterManagement = () => {
                         type="button"
                         onClick={() => {
                             if (activeTab === 'ASSIGN_SITE') fetchSiteAssignments();
-                            else dispatch(getCarpenterRecords());
+                            else if (canCrudCarpenterHub) dispatch(getCarpenterRecords());
                             fetchSystemProjects();
                         }}
                         title="Refresh Data"
@@ -1027,7 +1061,8 @@ const CarpenterManagement = () => {
                         <RefreshCw size={16} className={loadingAssignments || carpenterLoading ? 'animate-spin' : ''} />
                     </button>
 
-                    {canManage && (
+                    {/* Financial Project Imports: Admin & Chief Executive Operator Only */}
+                    {canCrudCarpenterHub && (
                         <>
                             <button
                                 type="button"
@@ -1068,8 +1103,9 @@ const CarpenterManagement = () => {
                         </>
                     )}
 
+                    {/* Action buttons: Assign Site for User 1, 2, 3; Add Hub Record for User 1 & 2 */}
                     {activeTab === 'ASSIGN_SITE' ? (
-                        canManage && (
+                        canCrudAssignSite && (
                             <button
                                 type="button"
                                 onClick={() => handleOpenAssignModal()}
@@ -1080,7 +1116,7 @@ const CarpenterManagement = () => {
                             </button>
                         )
                     ) : (
-                        canManage && (
+                        canCrudCarpenterHub && (
                             <button
                                 type="button"
                                 onClick={handleOpenHubAdd}
@@ -1095,7 +1131,7 @@ const CarpenterManagement = () => {
             </div>
 
             {/* ========================================================= */}
-            {/* TWO TABS: ASSIGN SITE & CARPENTER HUB                     */}
+            {/* TABS: ASSIGN SITE & CARPENTER HUB (HUB FOR USER 1 & 2)    */}
             {/* ========================================================= */}
             <div className="flex items-center gap-3 border-b border-slate-200 pb-2">
                 <button
@@ -1116,23 +1152,25 @@ const CarpenterManagement = () => {
                     </span>
                 </button>
 
-                <button
-                    type="button"
-                    onClick={() => setActiveTab('CARPENTER_HUB')}
-                    className={`flex items-center gap-2.5 px-5 py-2.5 rounded-xl font-black text-xs uppercase tracking-wider transition-all ${
-                        activeTab === 'CARPENTER_HUB'
-                            ? 'bg-amber-600 text-white shadow-md shadow-amber-500/20'
-                            : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-                    }`}
-                >
-                    <Wallet size={15} />
-                    <span>Carpenter Hub</span>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] ${
-                        activeTab === 'CARPENTER_HUB' ? 'bg-amber-700/60 text-white' : 'bg-slate-100 text-slate-600'
-                    }`}>
-                        {carpenterRecords.length}
-                    </span>
-                </button>
+                {canCrudCarpenterHub && (
+                    <button
+                        type="button"
+                        onClick={() => setActiveTab('CARPENTER_HUB')}
+                        className={`flex items-center gap-2.5 px-5 py-2.5 rounded-xl font-black text-xs uppercase tracking-wider transition-all ${
+                            activeTab === 'CARPENTER_HUB'
+                                ? 'bg-amber-600 text-white shadow-md shadow-amber-500/20'
+                                : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                        }`}
+                    >
+                        <Wallet size={15} />
+                        <span>Carpenter Hub</span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] ${
+                            activeTab === 'CARPENTER_HUB' ? 'bg-amber-700/60 text-white' : 'bg-slate-100 text-slate-600'
+                        }`}>
+                            {carpenterRecords.length}
+                        </span>
+                    </button>
+                )}
             </div>
 
             {/* ========================================================= */}
@@ -1206,7 +1244,9 @@ const CarpenterManagement = () => {
                                         <th className="py-3.5 px-4 min-w-[140px]">Dates</th>
                                         <th className="py-3.5 px-4 min-w-[170px]">Work Progress</th>
                                         <th className="py-3.5 px-4 min-w-[240px]">Latest Work Done</th>
-                                        <th className="py-3.5 px-4 min-w-[190px]">Hub Financials</th>
+                                        {canViewHubFinancials && (
+                                            <th className="py-3.5 px-4 min-w-[190px]">Hub Financials</th>
+                                        )}
                                         <th className="py-3.5 px-4 w-28">Status</th>
                                         <th className="py-3.5 px-4 min-w-[200px] text-right">Actions</th>
                                     </tr>
@@ -1315,68 +1355,70 @@ const CarpenterManagement = () => {
                                                     )}
                                                 </td>
 
-                                                <td className="py-3.5 px-4">
-                                                    {(() => {
-                                                        const hubRec = findLinkedHubRecord(item);
-                                                        if (hubRec) {
+                                                {canViewHubFinancials && (
+                                                    <td className="py-3.5 px-4">
+                                                        {(() => {
+                                                            const hubRec = findLinkedHubRecord(item);
+                                                            if (hubRec) {
+                                                                return (
+                                                                    <div className="bg-gradient-to-br from-emerald-50 to-teal-50 border border-emerald-200/90 rounded-xl p-2.5 text-xs shadow-xs space-y-1">
+                                                                        <div className="flex items-center justify-between gap-1">
+                                                                            <span className="text-[10px] font-black uppercase text-emerald-800 flex items-center gap-1">
+                                                                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                                                                                <span>Hub Linked</span>
+                                                                            </span>
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => {
+                                                                                    setActiveTab('CARPENTER_HUB');
+                                                                                    setHubSearchTerm(hubRec.clientName || hubRec.siteName || '');
+                                                                                }}
+                                                                                className="text-[10px] font-bold text-emerald-700 hover:text-emerald-900 underline flex items-center gap-0.5"
+                                                                                title="Open financial ledger in Carpenter Hub"
+                                                                            >
+                                                                                <span>View Hub</span>
+                                                                                <ArrowUpRight size={11} />
+                                                                            </button>
+                                                                        </div>
+                                                                        <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[11px] font-mono">
+                                                                            <div><span className="text-slate-400 font-sans text-[10px] block">WO Value</span> <strong className="text-slate-800">{formatCurrency(hubRec.workOrderValue)}</strong></div>
+                                                                            <div><span className="text-slate-400 font-sans text-[10px] block">Advance</span> <strong className="text-blue-700">{formatCurrency(hubRec.advance)}</strong></div>
+                                                                            <div><span className="text-slate-400 font-sans text-[10px] block">CS Rate</span> <strong className="text-teal-700">{formatCurrency(hubRec.cookscapeRate)}</strong></div>
+                                                                            <div><span className="text-slate-400 font-sans text-[10px] block">Balance</span> <strong className={hubRec.balance < 0 ? 'text-rose-600' : 'text-slate-800'}>{formatCurrency(hubRec.balance)}</strong></div>
+                                                                        </div>
+                                                                    </div>
+                                                                );
+                                                            }
                                                             return (
-                                                                <div className="bg-gradient-to-br from-emerald-50 to-teal-50 border border-emerald-200/90 rounded-xl p-2.5 text-xs shadow-xs space-y-1">
-                                                                    <div className="flex items-center justify-between gap-1">
-                                                                        <span className="text-[10px] font-black uppercase text-emerald-800 flex items-center gap-1">
-                                                                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                                                                            <span>Hub Linked</span>
-                                                                        </span>
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => {
-                                                                                setActiveTab('CARPENTER_HUB');
-                                                                                setHubSearchTerm(hubRec.clientName || hubRec.siteName || '');
-                                                                            }}
-                                                                            className="text-[10px] font-bold text-emerald-700 hover:text-emerald-900 underline flex items-center gap-0.5"
-                                                                            title="Open financial ledger in Carpenter Hub"
-                                                                        >
-                                                                            <span>View Hub</span>
-                                                                            <ArrowUpRight size={11} />
-                                                                        </button>
-                                                                    </div>
-                                                                    <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[11px] font-mono">
-                                                                        <div><span className="text-slate-400 font-sans text-[10px] block">WO Value</span> <strong className="text-slate-800">{formatCurrency(hubRec.workOrderValue)}</strong></div>
-                                                                        <div><span className="text-slate-400 font-sans text-[10px] block">Advance</span> <strong className="text-blue-700">{formatCurrency(hubRec.advance)}</strong></div>
-                                                                        <div><span className="text-slate-400 font-sans text-[10px] block">CS Rate</span> <strong className="text-teal-700">{formatCurrency(hubRec.cookscapeRate)}</strong></div>
-                                                                        <div><span className="text-slate-400 font-sans text-[10px] block">Balance</span> <strong className={hubRec.balance < 0 ? 'text-rose-600' : 'text-slate-800'}>{formatCurrency(hubRec.balance)}</strong></div>
-                                                                    </div>
-                                                                </div>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        setEditingHubRecord(null);
+                                                                        setIsCustomHubAE(false);
+                                                                        setHubFormData({
+                                                                            aeName: item.aeName || '',
+                                                                            clientName: item.clientName || item.siteName || '',
+                                                                            siteName: item.siteAddress || item.siteName || '',
+                                                                            carpenterName: item.carpenterName || '',
+                                                                            workOrderValue: '',
+                                                                            cookscapeRate: '',
+                                                                            advance: '',
+                                                                            remarks: `Linked to Site Assignment #${item.id}`,
+                                                                            status: 'On process-90%'
+                                                                        });
+                                                                        setActiveTab('CARPENTER_HUB');
+                                                                        setShowHubModal(true);
+                                                                    }}
+                                                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-dashed border-amber-300 rounded-xl text-[11px] font-bold transition-all shadow-xs"
+                                                                    title="Create connected Carpenter Hub record"
+                                                                >
+                                                                    <Plus size={12} />
+                                                                    <span>+ Add to Hub</span>
+                                                                </button>
                                                             );
-                                                        }
-                                                        return (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => {
-                                                                    setEditingHubRecord(null);
-                                                                    setIsCustomHubAE(false);
-                                                                    setHubFormData({
-                                                                        aeName: item.aeName || '',
-                                                                        clientName: item.clientName || item.siteName || '',
-                                                                        siteName: item.siteAddress || item.siteName || '',
-                                                                        carpenterName: item.carpenterName || '',
-                                                                        workOrderValue: '',
-                                                                        cookscapeRate: '',
-                                                                        advance: '',
-                                                                        remarks: `Linked to Site Assignment #${item.id}`,
-                                                                        status: 'On process-90%'
-                                                                    });
-                                                                    setActiveTab('CARPENTER_HUB');
-                                                                    setShowHubModal(true);
-                                                                }}
-                                                                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-dashed border-amber-300 rounded-xl text-[11px] font-bold transition-all shadow-xs"
-                                                                title="Create connected Carpenter Hub record"
-                                                            >
-                                                                <Plus size={12} />
-                                                                <span>+ Add to Hub</span>
-                                                            </button>
-                                                        );
-                                                    })()}
-                                                </td>
+                                                        })()}
+                                                    </td>
+                                                )}
 
                                                 <td className="py-3.5 px-4">
                                                     {renderStatusBadge(item.status)}
@@ -2056,25 +2098,27 @@ const CarpenterManagement = () => {
                                     </div>
                                 </div>
 
-                                <div className="p-3 bg-amber-50/70 border border-amber-200/80 rounded-2xl space-y-1">
-                                    <div className="flex items-center justify-between">
-                                        <label className="text-[11px] font-black uppercase text-amber-900 flex items-center gap-1.5">
-                                            <Wallet size={13} className="text-amber-700" />
-                                            <span>Work Order Value (₹) — Carpenter Hub</span>
-                                        </label>
-                                        <span className="text-[10px] text-amber-700 font-semibold">Optional</span>
+                                {canViewHubFinancials && (
+                                    <div className="p-3 bg-amber-50/70 border border-amber-200/80 rounded-2xl space-y-1">
+                                        <div className="flex items-center justify-between">
+                                            <label className="text-[11px] font-black uppercase text-amber-900 flex items-center gap-1.5">
+                                                <Wallet size={13} className="text-amber-700" />
+                                                <span>Work Order Value (₹) — Carpenter Hub</span>
+                                            </label>
+                                            <span className="text-[10px] text-amber-700 font-semibold">Optional</span>
+                                        </div>
+                                        <input
+                                            type="number"
+                                            value={assignForm.workOrderValue || ''}
+                                            onChange={(e) => setAssignForm({ ...assignForm, workOrderValue: e.target.value })}
+                                            placeholder="e.g. 450000 (auto-creates ledger in Carpenter Hub)"
+                                            className="w-full px-3.5 py-2.5 bg-white border border-amber-200 rounded-xl text-xs font-mono font-bold text-slate-800 outline-none focus:ring-2 focus:ring-amber-500"
+                                        />
+                                        <p className="text-[10px] text-slate-500">
+                                            Adding a site here registers the site. Once work is updated, Carpenter Hub automatically tracks progress, advances, and remaining balance.
+                                        </p>
                                     </div>
-                                    <input
-                                        type="number"
-                                        value={assignForm.workOrderValue || ''}
-                                        onChange={(e) => setAssignForm({ ...assignForm, workOrderValue: e.target.value })}
-                                        placeholder="e.g. 450000 (auto-creates ledger in Carpenter Hub)"
-                                        className="w-full px-3.5 py-2.5 bg-white border border-amber-200 rounded-xl text-xs font-mono font-bold text-slate-800 outline-none focus:ring-2 focus:ring-amber-500"
-                                    />
-                                    <p className="text-[10px] text-slate-500">
-                                        Adding a site here registers the site. Once work is updated, Carpenter Hub automatically tracks progress, advances, and remaining balance.
-                                    </p>
-                                </div>
+                                )}
 
                                 <div>
                                     <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Remarks / Special Instructions</label>
@@ -2423,8 +2467,8 @@ const CarpenterManagement = () => {
                                             )}
                                         </div>
 
-                                        {/* Connected Carpenter Hub Financial Ledger */}
-                                        {(() => {
+                                        {/* Connected Carpenter Hub Financial Ledger: Visible to User 1 (Admin) & User 2 (Chief Executive Operator) only */}
+                                        {canViewHubFinancials && (() => {
                                             const linkedHub = findLinkedHubRecord(activeAssignmentDetails);
                                             if (linkedHub) {
                                                 return (
@@ -2444,8 +2488,8 @@ const CarpenterManagement = () => {
                                                                 <span className="font-mono font-black text-slate-800 text-sm">{formatCurrency(linkedHub.workOrderValue)}</span>
                                                             </div>
                                                             <div>
-                                                                <span className="text-[10px] text-slate-400 font-bold uppercase block">Leo Sir (10%)</span>
-                                                                <span className="font-mono font-black text-rose-600 text-sm">{formatCurrency(linkedHub.leoSirRate || (linkedHub.workOrderValue * 0.10))}</span>
+                                                                <span className="text-[10px] text-slate-400 font-bold uppercase block">Leo sir Rate (9%)</span>
+                                                                <span className="font-mono font-black text-rose-600 text-sm">{formatCurrency(linkedHub.leoSirRate || (linkedHub.workOrderValue * 0.09))}</span>
                                                             </div>
                                                             <div>
                                                                 <span className="text-[10px] text-slate-400 font-bold uppercase block">Cookscape Rate</span>

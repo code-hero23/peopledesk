@@ -2,23 +2,43 @@ const prisma = require('../config/prisma');
 const XLSX = require('xlsx');
 const fs = require('fs');
 
-// Helper to check for Vendor Management and Oversight access
-const isAuthorized = (user) => {
+// 1. Admin helper
+const isAdmin = (user) => {
+    if (!user) return false;
+    const role = (user.role || '').toUpperCase();
+    return role === 'ADMIN' || role === 'SUPER_ADMIN';
+};
+
+// 2. Chief Executive Operator helper (COO, CEO, Business Head, Chief Operational Officer, Executive Operator)
+const isChiefExecutive = (user) => {
     if (!user) return false;
     const role = (user.role || '').toUpperCase();
     const desig = (user.designation || '').toUpperCase();
     const email = (user.email || '').toLowerCase();
 
-    // Standard PeopleDesk Vendor Management (explicitly NOT Wall2Wall)
-    if (desig.includes('VENDOR') && role !== 'WALL2WALL_EMPLOYEE') return true;
-
-    // Management oversight
-    if (['ADMIN', 'SUPER_ADMIN', 'BUSINESS_HEAD', 'HR', 'ACCOUNTS_MANAGER'].includes(role)) return true;
-    if (desig === 'COO' || desig.includes('CHIEF OPERATIONAL OFFICER') || desig === 'BH') return true;
-    if (desig.includes('CARPENTER') || role.includes('CARPENTER')) return true;
+    if (role === 'BUSINESS_HEAD' || role === 'ACCOUNTS_MANAGER' || role === 'HR') return true;
+    if (['COO', 'CEO', 'BH'].includes(desig)) return true;
+    if (desig.includes('CHIEF') || desig.includes('OPERAT') || desig.includes('EXECUTIVE')) return true;
     if (email === 'designs.cookscape@gmail.com' || email === 'bh@cookscape.com') return true;
-
     return false;
+};
+
+// 3. Vendor Management helper
+const isVendorManagement = (user) => {
+    if (!user) return false;
+    const role = (user.role || '').toUpperCase();
+    const desig = (user.designation || '').toUpperCase();
+    return desig.includes('VENDOR') && role !== 'WALL2WALL_EMPLOYEE';
+};
+
+// Assign Site access: 1. Admin, 2. Chief Executive Operator, 3. Vendor Management (all 3 have CRUD)
+const isAuthorized = (user) => {
+    return isAdmin(user) || isChiefExecutive(user) || isVendorManagement(user);
+};
+
+// Carpenter Hub financial management: 1. Admin, 2. Chief Executive Operator
+const canManageFinancials = (user) => {
+    return isAdmin(user) || isChiefExecutive(user);
 };
 
 // Self-healing table initialization
@@ -556,10 +576,10 @@ const getStats = async (req, res) => {
 
 // @desc    Import project details with client, value, AE and reflect in Carpenter Manager & Hub
 // @route   POST /api/carpenter-management/import-projects
-// @access  Private
+// @access  Private (Admin, Chief Executive Operator)
 const importProjectDetails = async (req, res) => {
-    if (!isAuthorized(req.user)) {
-        return res.status(403).json({ message: 'Not authorized' });
+    if (!canManageFinancials(req.user)) {
+        return res.status(403).json({ message: 'Not authorized to import project financials. Available to Admin and Chief Executive Operator only.' });
     }
     await ensureTables();
     try {
@@ -709,10 +729,10 @@ const importProjectDetails = async (req, res) => {
 
 // @desc    Sync projects from system (prisma.project) into Carpenter Manager
 // @route   POST /api/carpenter-management/sync-system-projects
-// @access  Private
+// @access  Private (Admin, Chief Executive Operator)
 const syncSystemProjects = async (req, res) => {
-    if (!isAuthorized(req.user)) {
-        return res.status(403).json({ message: 'Not authorized' });
+    if (!canManageFinancials(req.user)) {
+        return res.status(403).json({ message: 'Not authorized to sync project financials. Available to Admin and Chief Executive Operator only.' });
     }
     await ensureTables();
     try {
@@ -788,10 +808,10 @@ const syncSystemProjects = async (req, res) => {
 
 // @desc    Clear all carpenter data (hub records, assignments, logs) for fresh start
 // @route   POST /api/carpenter-management/clear-all-data
-// @access  Private (Vendor Management / Admin only)
+// @access  Private (Admin, Chief Executive Operator only)
 const clearAllData = async (req, res) => {
-    if (!isAuthorized(req.user)) {
-        return res.status(403).json({ message: 'Not authorized' });
+    if (!canManageFinancials(req.user)) {
+        return res.status(403).json({ message: 'Not authorized to clear data. Available to Admin and Chief Executive Operator only.' });
     }
     try {
         const { clearCarpenterData } = require('../../scripts/clearCarpenterData');
@@ -805,10 +825,10 @@ const clearAllData = async (req, res) => {
 
 // @desc    Seed exact Excel sheet data from user screenshot
 // @route   POST /api/carpenter-management/seed-sheet-data
-// @access  Private (Vendor Management / Admin only)
+// @access  Private (Admin, Chief Executive Operator only)
 const seedSheetData = async (req, res) => {
-    if (!isAuthorized(req.user)) {
-        return res.status(403).json({ message: 'Not authorized' });
+    if (!canManageFinancials(req.user)) {
+        return res.status(403).json({ message: 'Not authorized to seed data. Available to Admin and Chief Executive Operator only.' });
     }
     try {
         const { seedExactSheetData } = require('../../scripts/seedCarpenterSheetData');
