@@ -104,7 +104,8 @@ const CarpenterManagement = () => {
         initialProgress: 0,
         status: 'IN_PROGRESS',
         remarks: '',
-        carpenterRecordId: null
+        carpenterRecordId: null,
+        workOrderValue: ''
     });
     const [isCustomAssignAE, setIsCustomAssignAE] = useState(false);
 
@@ -282,6 +283,7 @@ const CarpenterManagement = () => {
         if (assignment) {
             setEditingAssignment(assignment);
             const name = assignment.siteName || assignment.clientName || '';
+            const hubRec = findLinkedHubRecord(assignment);
             setAssignForm({
                 clientProjectName: name,
                 aeName: assignment.aeName || '',
@@ -294,7 +296,8 @@ const CarpenterManagement = () => {
                 initialProgress: assignment.progressPercentage || 0,
                 status: assignment.status || 'IN_PROGRESS',
                 remarks: assignment.remarks || '',
-                carpenterRecordId: assignment.carpenterRecordId || null
+                carpenterRecordId: assignment.carpenterRecordId || null,
+                workOrderValue: hubRec ? hubRec.workOrderValue || '' : ''
             });
         } else {
             setEditingAssignment(null);
@@ -310,7 +313,8 @@ const CarpenterManagement = () => {
                 initialProgress: 0,
                 status: 'IN_PROGRESS',
                 remarks: '',
-                carpenterRecordId: null
+                carpenterRecordId: null,
+                workOrderValue: ''
             });
         }
         setShowAssignModal(true);
@@ -339,7 +343,8 @@ const CarpenterManagement = () => {
                 initialProgress: assignForm.initialProgress,
                 status: assignForm.status,
                 remarks: assignForm.remarks,
-                carpenterRecordId: assignForm.carpenterRecordId || null
+                carpenterRecordId: assignForm.carpenterRecordId || null,
+                workOrderValue: assignForm.workOrderValue ? parseFloat(assignForm.workOrderValue) : null
             };
 
             if (editingAssignment) {
@@ -352,6 +357,7 @@ const CarpenterManagement = () => {
 
             setShowAssignModal(false);
             fetchSiteAssignments();
+            dispatch(getCarpenterRecords());
         } catch (error) {
             console.error('Assignment submit error:', error);
             toast.error(error.response?.data?.message || 'Failed to save carpenter assignment');
@@ -447,6 +453,7 @@ const CarpenterManagement = () => {
             toast.success(`Today's work logged! Project progress updated to ${dailyLogForm.progressPercentage}%`);
             setShowDailyLogModal(false);
             fetchSiteAssignments();
+            dispatch(getCarpenterRecords());
 
             if (activeAssignmentDetails?.id === targetAssignmentForLog.id) {
                 openDetailsModal(targetAssignmentForLog.id);
@@ -1989,6 +1996,26 @@ const CarpenterManagement = () => {
                                             className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold outline-none"
                                         />
                                     </div>
+                                </div>
+
+                                <div className="p-3 bg-amber-50/70 border border-amber-200/80 rounded-2xl space-y-1">
+                                    <div className="flex items-center justify-between">
+                                        <label className="text-[11px] font-black uppercase text-amber-900 flex items-center gap-1.5">
+                                            <Wallet size={13} className="text-amber-700" />
+                                            <span>Work Order Value (₹) — Carpenter Hub</span>
+                                        </label>
+                                        <span className="text-[10px] text-amber-700 font-semibold">Optional</span>
+                                    </div>
+                                    <input
+                                        type="number"
+                                        value={assignForm.workOrderValue || ''}
+                                        onChange={(e) => setAssignForm({ ...assignForm, workOrderValue: e.target.value })}
+                                        placeholder="e.g. 450000 (auto-creates ledger in Carpenter Hub)"
+                                        className="w-full px-3.5 py-2.5 bg-white border border-amber-200 rounded-xl text-xs font-mono font-bold text-slate-800 outline-none focus:ring-2 focus:ring-amber-500"
+                                    />
+                                    <p className="text-[10px] text-slate-500">
+                                        Adding a site here registers the site. Once work is updated, Carpenter Hub automatically tracks progress, advances, and remaining balance.
+                                    </p>
                                 </div>
 
                                 <div>

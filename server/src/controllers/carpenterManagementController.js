@@ -206,6 +206,37 @@ const createAssignment = async (req, res) => {
         const initialProg = Math.min(100, Math.max(0, parseInt(initialProgress, 10) || 0));
         const finalStatus = status || (initialProg >= 100 ? 'COMPLETED' : 'IN_PROGRESS');
 
+        let linkedHubId = carpenterRecordId ? parseInt(carpenterRecordId, 10) : null;
+
+        // If a workOrderValue was provided and no hub record linked yet, auto-create the Carpenter Hub ledger record!
+        const rawWO = req.body.workOrderValue;
+        if (!linkedHubId && rawWO !== undefined && rawWO !== null && rawWO !== '') {
+            const valNum = parseFloat(String(rawWO).replace(/[^0-9.-]/g, ''));
+            if (!isNaN(valNum) && valNum > 0) {
+                try {
+                    const leo = valNum * 0.10;
+                    const hubRec = await prisma.carpenterRecord.create({
+                        data: {
+                            aeName: aeName || '',
+                            clientName: unifiedName,
+                            siteName: unifiedName,
+                            carpenterName: carpenterName,
+                            workOrderValue: valNum,
+                            leoSirRate: leo,
+                            cookscapeRate: valNum,
+                            advance: 0,
+                            balance: valNum,
+                            status: initialProg >= 100 ? 'Completed' : (initialProg >= 80 ? 'On process-90%' : (initialProg >= 40 ? 'On process-50%' : 'Pending')),
+                            remarks: remarks || `Auto-created from Site Assignment`
+                        }
+                    });
+                    linkedHubId = hubRec.id;
+                } catch (hErr) {
+                    console.warn('Auto-create Hub record on site assign failed:', hErr.message);
+                }
+            }
+        }
+
         const inserted = await prisma.$queryRawUnsafe(`
             INSERT INTO "CarpenterSiteAssignment" (
                 "siteName", "clientName", "aeName", "siteAddress", "carpenterName", "carpenterPhone",
@@ -229,7 +260,7 @@ const createAssignment = async (req, res) => {
             initialProg, 
             finalStatus, 
             remarks || '',
-            carpenterRecordId ? parseInt(carpenterRecordId, 10) : null
+            linkedHubId
         );
 
         const newAssignment = inserted[0];
@@ -406,6 +437,33 @@ const addDailyWorkLog = async (req, res) => {
                 "updatedAt" = NOW()
             WHERE id = $4
         `, parsedProg, newStatus, completedDate, assignmentId);
+
+        // Auto-sync progress status and work remarks to linked Carpenter Hub record!
+        const hubRecordId = existing[0].carpenterRecordId;
+        if (hubRecordId) {
+            let hubStatus = 'On process-90%';
+            if (isCompleted || parsedProg >= 100) {
+                hubStatus = 'Completed';
+            } else if (parsedProg >= 80) {
+                hubStatus = 'On process-90%';
+            } else if (parsedProg >= 40) {
+                hubStatus = 'On process-50%';
+            } else if (parsedProg > 0) {
+                hubStatus = 'Pending';
+            }
+
+            try {
+                await prisma.carpenterRecord.update({
+                    where: { id: parseInt(hubRecordId, 10) },
+                    data: {
+                        status: hubStatus,
+                        remarks: `Work update (${parsedProg}%): ${workDoneText.trim()}`
+                    }
+                });
+            } catch (hErr) {
+                console.warn('Auto-sync to CarpenterRecord failed:', hErr.message);
+            }
+        }
 
         res.status(201).json({
             message: 'Daily work progress logged successfully',
