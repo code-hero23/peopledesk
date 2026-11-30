@@ -611,15 +611,6 @@ const addDailyWorkLog = async (req, res) => {
         res.status(500).json({ message: 'Failed to log daily work', error: error.message });
     }
 };
-            log: insertedLog[0],
-            newProgress: parsedProg,
-            status: newStatus
-        });
-    } catch (error) {
-        console.error('Failed to add daily work log:', error);
-        res.status(500).json({ message: 'Failed to log daily work', error: error.message });
-    }
-};
 
 // @desc    Delete a single daily work log
 // @route   DELETE /api/carpenter-management/daily-logs/:logId
