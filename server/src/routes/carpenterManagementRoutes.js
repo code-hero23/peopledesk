@@ -14,7 +14,8 @@ const {
     importProjectDetails,
     syncSystemProjects,
     clearAllData,
-    seedSheetData
+    seedSheetData,
+    getRecentWorkLogs
 } = require('../controllers/carpenterManagementController');
 const { protect } = require('../middlewares/authMiddleware');
 const { upload, uploadExcel } = require('../middlewares/uploadMiddleware');
@@ -22,6 +23,7 @@ const { upload, uploadExcel } = require('../middlewares/uploadMiddleware');
 router.use(protect);
 
 router.get('/stats', getStats);
+router.get('/recent-logs', getRecentWorkLogs);
 router.post('/import-projects', uploadExcel.single('file'), importProjectDetails);
 router.post('/sync-system-projects', syncSystemProjects);
 router.post('/clear-all-data', clearAllData);

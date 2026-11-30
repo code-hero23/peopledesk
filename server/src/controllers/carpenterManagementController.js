@@ -98,6 +98,12 @@ const ensureTables = async () => {
         await prisma.$executeRawUnsafe(`
             ALTER TABLE "CarpenterDailyWorkLog" ADD COLUMN IF NOT EXISTS "carpenterNames" TEXT;
         `);
+        await prisma.$executeRawUnsafe(`
+            ALTER TABLE "CarpenterDailyWorkLog" ADD COLUMN IF NOT EXISTS "laboursCount" INTEGER DEFAULT 0;
+        `);
+        await prisma.$executeRawUnsafe(`
+            ALTER TABLE "CarpenterDailyWorkLog" ADD COLUMN IF NOT EXISTS "remarks" TEXT;
+        `);
         tablesReady = true;
     } catch (err) {
         console.error('ensureTables (CarpenterManagement) error:', err.message);
@@ -497,7 +503,7 @@ const deleteAssignment = async (req, res) => {
 
 // @desc    Add a daily work log (How much work done today until project completion)
 // @route   POST /api/carpenter-management/assignments/:id/daily-logs
-// @access  Private (Vendor Management, Admin, BH)
+// @access  Private (Vendor Management, Admin, Chief Executive Operator)
 const addDailyWorkLog = async (req, res) => {
     if (!isAuthorized(req.user)) {
         return res.status(403).json({ message: 'Not authorized' });
@@ -510,39 +516,48 @@ const addDailyWorkLog = async (req, res) => {
             workDoneText,
             progressPercentage,
             carpentersCount,
+            laboursCount,
             hoursWorked,
+            remarks,
             blockersOrIssues,
             markCompleted
         } = req.body;
-
-        if (!workDoneText || !workDoneText.trim()) {
-            return res.status(400).json({ message: 'Description of work done today is required' });
-        }
 
         const existing = await prisma.$queryRawUnsafe(`SELECT * FROM "CarpenterSiteAssignment" WHERE id = $1`, assignmentId);
         if (!existing || existing.length === 0) {
             return res.status(404).json({ message: 'Site assignment not found' });
         }
 
+        const currentProg = existing[0].progressPercentage || 0;
+        let requestedProg = parseInt(progressPercentage, 10);
+        if (isNaN(requestedProg)) requestedProg = currentProg;
+        // Progress should be added, not reversed below current progress
+        if (requestedProg < currentProg) {
+            requestedProg = currentProg;
+        }
+        const parsedProg = Math.min(100, Math.max(0, requestedProg));
+
         const parsedDate = logDate ? new Date(logDate) : new Date();
-        const parsedProg = Math.min(100, Math.max(0, parseInt(progressPercentage, 10) || existing[0].progressPercentage));
-        const numCarpenters = parseInt(carpentersCount, 10) || 1;
+        const numCarpenters = Math.max(1, parseInt(carpentersCount, 10) || 1);
+        const numLabours = Math.max(0, parseInt(laboursCount, 10) || 0);
         const numHours = parseFloat(hoursWorked) || 8;
         const activeCarpenter = req.body.carpenterNames || existing[0].carpenterName || '';
+        const finalRemarks = (remarks || blockersOrIssues || '').trim();
+        const finalWorkDone = (workDoneText && workDoneText.trim()) || finalRemarks || `Progress updated to ${parsedProg}%`;
 
-        // Process uploaded work photos
+        // Process uploaded work photos (optional)
         const files = req.files || (req.file ? [req.file] : []);
         const photoUrls = files.map(f => `/uploads/${f.filename}`);
 
         const insertedLog = await prisma.$queryRawUnsafe(`
             INSERT INTO "CarpenterDailyWorkLog" (
                 "assignmentId", "logDate", "workDoneText", "progressPercentage",
-                "carpentersCount", "hoursWorked", "blockersOrIssues", "photoUrls",
+                "carpentersCount", "laboursCount", "hoursWorked", "blockersOrIssues", "remarks", "photoUrls",
                 "carpenterNames", "loggedById", "loggedByName", "createdAt"
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, NOW())
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13, NOW())
             RETURNING *
-        `, assignmentId, parsedDate, workDoneText.trim(), parsedProg, numCarpenters, numHours, blockersOrIssues || '', JSON.stringify(photoUrls), activeCarpenter, req.user.id, req.user.name);
+        `, assignmentId, parsedDate, finalWorkDone, parsedProg, numCarpenters, numLabours, numHours, finalRemarks, finalRemarks, JSON.stringify(photoUrls), activeCarpenter, req.user.id, req.user.name);
 
         // Update overall assignment progress and status
         const isCompleted = markCompleted === true || markCompleted === 'true' || parsedProg >= 100;
@@ -577,7 +592,7 @@ const addDailyWorkLog = async (req, res) => {
                     where: { id: parseInt(hubRecordId, 10) },
                     data: {
                         status: hubStatus,
-                        remarks: `Work update (${parsedProg}%): ${workDoneText.trim()}`
+                        remarks: `Work update (${parsedProg}%): ${finalWorkDone.substring(0, 150)}`
                     }
                 });
             } catch (hErr) {
@@ -587,6 +602,15 @@ const addDailyWorkLog = async (req, res) => {
 
         res.status(201).json({
             message: 'Daily work progress logged successfully',
+            log: insertedLog[0],
+            newProgress: parsedProg,
+            status: newStatus
+        });
+    } catch (error) {
+        console.error('Failed to add daily work log:', error);
+        res.status(500).json({ message: 'Failed to log daily work', error: error.message });
+    }
+};
             log: insertedLog[0],
             newProgress: parsedProg,
             status: newStatus
@@ -660,23 +684,23 @@ const updateDailyWorkLog = async (req, res) => {
             workDoneText,
             progressPercentage,
             carpentersCount,
+            laboursCount,
             hoursWorked,
+            remarks,
             blockersOrIssues,
             carpenterNames,
             markCompleted
         } = req.body;
 
         const parsedDate = logDate ? new Date(logDate) : curLog.logDate;
-        const finalWorkDone = workDoneText !== undefined ? workDoneText.trim() : curLog.workDoneText;
-        if (!finalWorkDone) {
-            return res.status(400).json({ message: 'Description of work done is required' });
-        }
+        const finalRemarks = remarks !== undefined ? remarks.trim() : (blockersOrIssues !== undefined ? blockersOrIssues.trim() : (curLog.remarks || curLog.blockersOrIssues || ''));
+        const finalWorkDone = (workDoneText !== undefined && workDoneText.trim()) ? workDoneText.trim() : (finalRemarks || curLog.workDoneText || 'Progress update');
         const parsedProg = progressPercentage !== undefined
             ? Math.min(100, Math.max(0, parseInt(progressPercentage, 10) || 0))
             : curLog.progressPercentage;
-        const numCarpenters = carpentersCount !== undefined ? (parseInt(carpentersCount, 10) || 1) : (curLog.carpentersCount || 1);
+        const numCarpenters = carpentersCount !== undefined ? Math.max(1, parseInt(carpentersCount, 10) || 1) : (curLog.carpentersCount || 1);
+        const numLabours = laboursCount !== undefined ? Math.max(0, parseInt(laboursCount, 10) || 0) : (curLog.laboursCount || 0);
         const numHours = hoursWorked !== undefined ? (parseFloat(hoursWorked) || 8) : (curLog.hoursWorked || 8);
-        const finalBlockers = blockersOrIssues !== undefined ? blockersOrIssues : (curLog.blockersOrIssues || '');
         const finalCarpenterNames = carpenterNames !== undefined ? carpenterNames : (curLog.carpenterNames || '');
 
         let updatedPhotos = curLog.photoUrls || [];
@@ -702,13 +726,15 @@ const updateDailyWorkLog = async (req, res) => {
                 "workDoneText" = $2,
                 "progressPercentage" = $3,
                 "carpentersCount" = $4,
-                "hoursWorked" = $5,
-                "blockersOrIssues" = $6,
-                "carpenterNames" = $7,
-                "photoUrls" = $8::jsonb
-            WHERE id = $9
+                "laboursCount" = $5,
+                "hoursWorked" = $6,
+                "blockersOrIssues" = $7,
+                "remarks" = $8,
+                "carpenterNames" = $9,
+                "photoUrls" = $10::jsonb
+            WHERE id = $11
             RETURNING *
-        `, parsedDate, finalWorkDone, parsedProg, numCarpenters, numHours, finalBlockers, finalCarpenterNames, JSON.stringify(updatedPhotos), logId);
+        `, parsedDate, finalWorkDone, parsedProg, numCarpenters, numLabours, numHours, finalRemarks, finalRemarks, finalCarpenterNames, JSON.stringify(updatedPhotos), logId);
 
         // Recalculate highest or most recent progress on assignment
         const latestLogs = await prisma.$queryRawUnsafe(`
@@ -761,6 +787,47 @@ const updateDailyWorkLog = async (req, res) => {
     } catch (error) {
         console.error('Failed to update daily work log:', error);
         res.status(500).json({ message: 'Failed to update daily work log', error: error.message });
+    }
+};
+
+// @desc    Get recent site work logs for Admin & COO alerts
+// @route   GET /api/carpenter-management/recent-logs
+// @access  Private (Admin, Chief Executive Operator, Vendor Management)
+const getRecentWorkLogs = async (req, res) => {
+    if (!isAuthorized(req.user)) {
+        return res.status(403).json({ message: 'Not authorized' });
+    }
+    await ensureTables();
+    try {
+        const logs = await prisma.$queryRawUnsafe(`
+            SELECT 
+                l.id,
+                l."assignmentId",
+                l."logDate",
+                l."workDoneText",
+                l."progressPercentage",
+                l."carpentersCount",
+                COALESCE(l."laboursCount", 0) as "laboursCount",
+                COALESCE(l."remarks", l."blockersOrIssues", '') as "remarks",
+                l."photoUrls",
+                l."carpenterNames",
+                l."loggedByName",
+                l."createdAt",
+                a."clientName",
+                a."siteName",
+                a."siteAddress",
+                a."aeName",
+                a."carpenterName" as "activeCarpenterName",
+                a."status" as "assignmentStatus"
+            FROM "CarpenterDailyWorkLog" l
+            JOIN "CarpenterSiteAssignment" a ON a.id = l."assignmentId"
+            ORDER BY l."createdAt" DESC, l."logDate" DESC
+            LIMIT 15
+        `);
+        res.json({ logs: logs || [] });
+    } catch (error) {
+        console.error('Failed to get recent work logs:', error);
+        res.status(500).json({ message: 'Failed to get recent work logs', error: error.message });
     }
 };
 
@@ -1071,5 +1138,6 @@ module.exports = {
     importProjectDetails,
     syncSystemProjects,
     clearAllData,
-    seedSheetData
+    seedSheetData,
+    getRecentWorkLogs
 };

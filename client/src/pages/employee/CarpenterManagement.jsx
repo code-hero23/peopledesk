@@ -40,7 +40,8 @@ import {
     Sparkles,
     Users,
     ArrowRightLeft,
-    History
+    History,
+    BellRing
 } from 'lucide-react';
 import {
     getCarpenterRecords,
@@ -123,14 +124,18 @@ const CarpenterManagement = () => {
         workDoneText: '',
         progressPercentage: 0,
         carpentersCount: 1,
-        hoursWorked: 8,
-        blockersOrIssues: '',
+        laboursCount: 0,
+        remarks: '',
         carpenterNames: '',
         markCompleted: false
     });
     const [selectedPhotoFiles, setSelectedPhotoFiles] = useState([]);
     const [previewUrls, setPreviewUrls] = useState([]);
     const fileInputRef = useRef(null);
+
+    // Recent Work Log Alerts (Admin & Chief Executive Operator / COO)
+    const [recentLogs, setRecentLogs] = useState([]);
+    const [loadingRecentLogs, setLoadingRecentLogs] = useState(false);
 
     // Change Carpenter Modal (Transitions & Planning)
     const [showChangeCarpenterModal, setShowChangeCarpenterModal] = useState(false);
@@ -233,7 +238,23 @@ const CarpenterManagement = () => {
     const canCrudCarpenterHub = isAdmin || isChiefExecutive;
     // Hub financials column is visible only to Admin & Chief Executive Operator; HIDDEN for Vendor Management
     const canViewHubFinancials = isAdmin || isChiefExecutive;
+    // Live site work logged alerts visible to Admin & Chief Executive Operator (COO)
+    const canViewAlerts = isAdmin || isChiefExecutive;
     const canManage = canCrudAssignSite;
+
+    // Fetch Recent Work Logs for Admin & COO Alerts
+    const fetchRecentWorkLogs = async () => {
+        if (!isAdmin && !isChiefExecutive) return;
+        setLoadingRecentLogs(true);
+        try {
+            const res = await axios.get(`${baseUrl}/carpenter-management/recent-logs`, authHeaders);
+            setRecentLogs(Array.isArray(res.data?.logs) ? res.data.logs : []);
+        } catch (err) {
+            console.warn('Could not fetch recent work logs for alerts:', err.message);
+        } finally {
+            setLoadingRecentLogs(false);
+        }
+    };
 
     // Fetch AE list from site-assignments
     const fetchAEList = async () => {
@@ -288,13 +309,16 @@ const CarpenterManagement = () => {
             if (canCrudCarpenterHub) {
                 dispatch(getCarpenterRecords());
             }
+            if (canViewAlerts) {
+                fetchRecentWorkLogs();
+            }
             fetchAEList();
             fetchSystemProjects();
         }
         return () => {
             dispatch(resetCarpenter());
         };
-    }, [user?.token, canCrudCarpenterHub]);
+    }, [user?.token, canCrudCarpenterHub, canViewAlerts]);
 
     useEffect(() => {
         if (!canCrudCarpenterHub && activeTab === 'CARPENTER_HUB') {
@@ -446,17 +470,18 @@ const CarpenterManagement = () => {
     // Daily Work Log Handlers (Create & In-line Edit)
     const handleOpenDailyLogModal = (assignment, existingLog = null) => {
         setTargetAssignmentForLog(assignment);
+        const currentProg = assignment?.progressPercentage || 0;
         if (existingLog) {
             setEditingDailyLog(existingLog);
             setDailyLogForm({
                 logDate: existingLog.logDate ? existingLog.logDate.split('T')[0] : new Date().toISOString().split('T')[0],
                 workDoneText: existingLog.workDoneText || '',
-                progressPercentage: existingLog.progressPercentage !== undefined ? existingLog.progressPercentage : (assignment.progressPercentage || 0),
+                progressPercentage: existingLog.progressPercentage !== undefined ? existingLog.progressPercentage : currentProg,
                 carpentersCount: existingLog.carpentersCount || 1,
-                hoursWorked: existingLog.hoursWorked || 8,
-                blockersOrIssues: existingLog.blockersOrIssues || '',
-                carpenterNames: existingLog.carpenterNames || assignment.carpenterName || '',
-                markCompleted: existingLog.progressPercentage >= 100
+                laboursCount: existingLog.laboursCount || 0,
+                remarks: existingLog.remarks || existingLog.blockersOrIssues || '',
+                carpenterNames: existingLog.carpenterNames || assignment?.carpenterName || '',
+                markCompleted: (existingLog.progressPercentage !== undefined ? existingLog.progressPercentage : currentProg) >= 100
             });
             const photos = Array.isArray(existingLog.photoUrls) ? existingLog.photoUrls : [];
             setPreviewUrls(photos);
@@ -466,12 +491,12 @@ const CarpenterManagement = () => {
             setDailyLogForm({
                 logDate: new Date().toISOString().split('T')[0],
                 workDoneText: '',
-                progressPercentage: assignment.progressPercentage || 0,
+                progressPercentage: currentProg,
                 carpentersCount: 1,
-                hoursWorked: 8,
-                blockersOrIssues: '',
-                carpenterNames: assignment.carpenterName || '',
-                markCompleted: assignment.progressPercentage >= 100
+                laboursCount: 0,
+                remarks: '',
+                carpenterNames: assignment?.carpenterName || '',
+                markCompleted: currentProg >= 100
             });
             setSelectedPhotoFiles([]);
             setPreviewUrls([]);
@@ -498,8 +523,15 @@ const CarpenterManagement = () => {
 
     const handleDailyLogSubmit = async (e) => {
         e.preventDefault();
-        if (!dailyLogForm.workDoneText.trim()) {
-            toast.error('Please describe how much work was completed today');
+        const numCarpenters = parseInt(dailyLogForm.carpentersCount, 10);
+        if (isNaN(numCarpenters) || numCarpenters < 1) {
+            toast.error('Carpenters Count is mandatory and must be at least 1');
+            return;
+        }
+
+        const currentProg = targetAssignmentForLog?.progressPercentage || 0;
+        if (!editingDailyLog && dailyLogForm.progressPercentage < currentProg) {
+            toast.error(`Overall project progress cannot be reversed below current progress (${currentProg}%)`);
             return;
         }
 
@@ -507,12 +539,13 @@ const CarpenterManagement = () => {
         try {
             const formData = new FormData();
             formData.append('logDate', dailyLogForm.logDate);
-            formData.append('workDoneText', dailyLogForm.workDoneText.trim());
             formData.append('progressPercentage', dailyLogForm.progressPercentage);
-            formData.append('carpentersCount', dailyLogForm.carpentersCount);
-            formData.append('hoursWorked', dailyLogForm.hoursWorked);
-            formData.append('blockersOrIssues', dailyLogForm.blockersOrIssues);
-            formData.append('carpenterNames', dailyLogForm.carpenterNames || targetAssignmentForLog?.carpenterName || '');
+            formData.append('carpentersCount', numCarpenters);
+            formData.append('laboursCount', parseInt(dailyLogForm.laboursCount, 10) || 0);
+            formData.append('remarks', (dailyLogForm.remarks || '').trim());
+            formData.append('blockersOrIssues', (dailyLogForm.remarks || '').trim());
+            formData.append('workDoneText', (dailyLogForm.remarks || '').trim() || `Progress updated to ${dailyLogForm.progressPercentage}%`);
+            formData.append('carpenterNames', targetAssignmentForLog?.carpenterName || dailyLogForm.carpenterNames || '');
             formData.append('markCompleted', dailyLogForm.markCompleted);
 
             selectedPhotoFiles.forEach((file) => {
@@ -552,6 +585,9 @@ const CarpenterManagement = () => {
             setEditingDailyLog(null);
             fetchSiteAssignments();
             dispatch(getCarpenterRecords());
+            if (canViewAlerts) {
+                fetchRecentWorkLogs();
+            }
 
             const targetId = targetAssignmentForLog?.id || activeAssignmentDetails?.id;
             if (targetId) {
@@ -1260,6 +1296,112 @@ const CarpenterManagement = () => {
                     )}
                 </div>
             </div>
+
+            {/* ========================================================= */}
+            {/* ADMIN & COO: LIVE SITE WORK LOGGED ALERT CARDS            */}
+            {/* ========================================================= */}
+            {canViewAlerts && (
+                <div className="bg-white p-4 sm:p-5 rounded-2xl border-2 border-slate-300 shadow-sm space-y-3">
+                    <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2.5">
+                            <div className="w-8 h-8 rounded-xl bg-amber-500 text-white flex items-center justify-center shadow-xs">
+                                <BellRing size={17} />
+                            </div>
+                            <div>
+                                <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-slate-900 flex items-center gap-1.5">
+                                    <span>Site Work Logged Alerts (Admin & COO Feed)</span>
+                                </h3>
+                                <p className="text-[11px] text-slate-600 font-bold">
+                                    Live updates whenever a site carpenter logs daily work progress
+                                </p>
+                            </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <span className="text-[11px] font-black text-slate-800 bg-slate-100 border border-slate-300 px-2.5 py-1 rounded-full">
+                                {recentLogs.length} Recent Log{recentLogs.length !== 1 ? 's' : ''}
+                            </span>
+                            <button
+                                type="button"
+                                onClick={fetchRecentWorkLogs}
+                                className="p-1.5 text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors"
+                                title="Refresh Alerts"
+                            >
+                                <RefreshCw size={14} className={loadingRecentLogs ? 'animate-spin' : ''} />
+                            </button>
+                        </div>
+                    </div>
+
+                    {recentLogs.length > 0 ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                            {recentLogs.slice(0, 6).map((log) => {
+                                const siteTitle = log.clientName || log.siteName || 'Site Project';
+                                const activeCarpenter = log.activeCarpenterName || log.carpenterNames || 'Carpenter';
+                                const logDateStr = log.logDate ? new Date(log.logDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : 'Today';
+                                const timeAgo = log.createdAt ? new Date(log.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '';
+
+                                return (
+                                    <div
+                                        key={log.id}
+                                        onClick={() => openDetailsModal(log.assignmentId)}
+                                        className="bg-gradient-to-br from-amber-50/70 via-orange-50/40 to-white hover:from-amber-100/80 hover:to-orange-100/60 p-3.5 rounded-xl border-2 border-amber-300/80 hover:border-amber-500 transition-all cursor-pointer shadow-xs group"
+                                        title="Click to view full site timeline & photos"
+                                    >
+                                        <div className="flex items-start justify-between gap-1 mb-1.5">
+                                            <div className="flex items-center gap-1.5 min-w-0">
+                                                <span className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0 animate-pulse" />
+                                                <span className="font-black text-black text-xs sm:text-sm truncate group-hover:text-amber-800 transition-colors">
+                                                    {siteTitle}
+                                                </span>
+                                            </div>
+                                            <span className="text-[10px] font-black text-slate-700 font-mono whitespace-nowrap bg-white px-2 py-0.5 rounded border border-slate-300">
+                                                {logDateStr} {timeAgo}
+                                            </span>
+                                        </div>
+
+                                        <div className="flex flex-wrap items-center gap-1.5 mb-2">
+                                            {log.aeName && (
+                                                <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-amber-150 text-amber-950 border border-amber-300">
+                                                    AE: {log.aeName}
+                                                </span>
+                                            )}
+                                            <span className="text-[11px] font-bold text-slate-900 flex items-center gap-1">
+                                                <HardHat size={12} className="text-amber-700 flex-shrink-0" />
+                                                <strong>{activeCarpenter}</strong>
+                                            </span>
+                                        </div>
+
+                                        <div className="flex items-center justify-between text-xs pt-2 border-t border-amber-200">
+                                            <div className="flex items-center gap-1.5">
+                                                <span className="font-mono font-black text-xs px-2 py-0.5 rounded bg-amber-600 text-white shadow-2xs">
+                                                    {log.progressPercentage}%
+                                                </span>
+                                                <span className="text-[11px] font-black text-slate-800">
+                                                    {log.carpentersCount || 1} Carpenter{log.carpentersCount > 1 ? 's' : ''}
+                                                    {log.laboursCount > 0 ? ` • ${log.laboursCount} Labour${log.laboursCount > 1 ? 's' : ''}` : ''}
+                                                </span>
+                                            </div>
+                                            <span className="text-[11px] font-black text-amber-900 group-hover:underline flex items-center gap-0.5">
+                                                <span>View Site</span>
+                                                <ArrowUpRight size={12} />
+                                            </span>
+                                        </div>
+
+                                        {log.remarks && (
+                                            <p className="text-[11px] text-slate-800 font-medium italic mt-2 line-clamp-1 bg-white/80 px-2 py-1 rounded border border-amber-200">
+                                                "{log.remarks}"
+                                            </p>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    ) : (
+                        <div className="py-4 text-center text-xs text-slate-700 font-bold bg-slate-50 rounded-xl border border-dashed border-slate-300">
+                            No site work logged yet. When site work is logged by any team, alert cards will automatically display here for Admin & COO.
+                        </div>
+                    )}
+                </div>
+            )}
 
             {/* ========================================================= */}
             {/* TABS: ASSIGN SITE & CARPENTER HUB (HUB FOR USER 1 & 2)    */}
@@ -2258,56 +2400,61 @@ const CarpenterManagement = () => {
                             <form onSubmit={handleDailyLogSubmit} className="p-6 space-y-4">
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                                     <div>
-                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Date of Work *</label>
+                                        <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
+                                            Date of Work *
+                                        </label>
                                         <input
                                             type="date"
                                             required
                                             value={dailyLogForm.logDate}
                                             onChange={(e) => setDailyLogForm({ ...dailyLogForm, logDate: e.target.value })}
-                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none"
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-black outline-none focus:bg-white focus:ring-2 focus:ring-amber-500"
                                         />
                                     </div>
                                     <div>
-                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Carpenter(s) on Duty</label>
+                                        <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
+                                            Carpenter Name (Uneditable)
+                                        </label>
                                         <input
                                             type="text"
-                                            value={dailyLogForm.carpenterNames}
-                                            onChange={(e) => setDailyLogForm({ ...dailyLogForm, carpenterNames: e.target.value })}
-                                            placeholder={targetAssignmentForLog.carpenterName || 'e.g. Ramesh Kumar'}
-                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
+                                            readOnly
+                                            disabled
+                                            value={targetAssignmentForLog?.carpenterName || dailyLogForm.carpenterNames || 'N/A'}
+                                            className="w-full px-3.5 py-2.5 bg-slate-100 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-black text-slate-800 cursor-not-allowed select-none"
+                                            title="Active assigned carpenter (uneditable)"
                                         />
                                     </div>
                                 </div>
 
-                                <div>
-                                    <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">
-                                        How much work was done today? *
-                                    </label>
-                                    <textarea
-                                        rows={3}
-                                        required
-                                        value={dailyLogForm.workDoneText}
-                                        onChange={(e) => setDailyLogForm({ ...dailyLogForm, workDoneText: e.target.value })}
-                                        placeholder="e.g. Assembled 4 kitchen carcass units, leveled shutters. Framework completed in master bedroom."
-                                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none resize-none"
-                                    />
-                                </div>
-
-                                <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-2">
+                                {/* Updated Overall Project Progress: Added, Not Reversed */}
+                                <div className="p-4 bg-slate-50 rounded-2xl border-2 border-slate-300 space-y-2.5">
                                     <div className="flex items-center justify-between text-xs">
-                                        <span className="font-bold text-slate-700">Updated Overall Project Progress:</span>
-                                        <span className="font-mono font-black text-amber-600 text-sm">
-                                            {dailyLogForm.progressPercentage}%
-                                        </span>
+                                        <div>
+                                            <span className="font-black text-slate-900 text-xs sm:text-sm">Updated Overall Project Progress:</span>
+                                            <span className="text-[11px] text-slate-700 font-bold ml-1.5">
+                                                (Current: <strong className="text-black">{targetAssignmentForLog?.progressPercentage || 0}%</strong>)
+                                            </span>
+                                        </div>
+                                        <div className="flex items-center gap-1.5">
+                                            <span className="font-mono font-black text-amber-700 text-base">
+                                                {dailyLogForm.progressPercentage}%
+                                            </span>
+                                            {dailyLogForm.progressPercentage > (targetAssignmentForLog?.progressPercentage || 0) && (
+                                                <span className="text-[10px] font-black text-emerald-900 bg-emerald-100 px-1.5 py-0.5 rounded border border-emerald-300">
+                                                    +{dailyLogForm.progressPercentage - (targetAssignmentForLog?.progressPercentage || 0)}% added
+                                                </span>
+                                            )}
+                                        </div>
                                     </div>
                                     <input
                                         type="range"
-                                        min="0"
+                                        min={editingDailyLog ? 0 : (targetAssignmentForLog?.progressPercentage || 0)}
                                         max="100"
                                         step="5"
                                         value={dailyLogForm.progressPercentage}
                                         onChange={(e) => {
-                                            const val = parseInt(e.target.value, 10);
+                                            const minProg = editingDailyLog ? 0 : (targetAssignmentForLog?.progressPercentage || 0);
+                                            const val = Math.max(minProg, parseInt(e.target.value, 10));
                                             setDailyLogForm({
                                                 ...dailyLogForm,
                                                 progressPercentage: val,
@@ -2316,58 +2463,103 @@ const CarpenterManagement = () => {
                                         }}
                                         className="w-full accent-amber-600 cursor-pointer"
                                     />
-                                    <div className="flex justify-between text-[10px] text-slate-400 font-mono">
-                                        <span>0% Start</span>
-                                        <span>25%</span>
-                                        <span>50% Mid</span>
-                                        <span>75%</span>
-                                        <span>100% Complete</span>
+                                    <div className="flex items-center justify-between flex-wrap gap-1">
+                                        <div className="flex gap-1.5 flex-wrap">
+                                            {[5, 10, 20].map((inc) => {
+                                                const currentBase = targetAssignmentForLog?.progressPercentage || 0;
+                                                const nextVal = Math.min(100, currentBase + inc);
+                                                return (
+                                                    <button
+                                                        key={inc}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setDailyLogForm({
+                                                                ...dailyLogForm,
+                                                                progressPercentage: nextVal,
+                                                                markCompleted: nextVal >= 100
+                                                            });
+                                                        }}
+                                                        className="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg text-[10px] font-black"
+                                                    >
+                                                        +{inc}% ({nextVal}%)
+                                                    </button>
+                                                );
+                                            })}
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setDailyLogForm({
+                                                        ...dailyLogForm,
+                                                        progressPercentage: 100,
+                                                        markCompleted: true
+                                                    });
+                                                }}
+                                                className="px-2 py-1 bg-emerald-100 hover:bg-emerald-200 text-emerald-950 border border-emerald-300 rounded-lg text-[10px] font-black"
+                                            >
+                                                100% Finish
+                                            </button>
+                                        </div>
+                                        <span className="text-[10px] text-slate-700 font-bold">
+                                            Progress adds forward (cannot reverse below {targetAssignmentForLog?.progressPercentage || 0}%)
+                                        </span>
                                     </div>
                                 </div>
 
-                                <div className="grid grid-cols-2 gap-3.5">
+                                {/* Carpenters (Mandatory) & Labours (Not Mandatory) */}
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                                     <div>
-                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Carpenters Present</label>
+                                        <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
+                                            Carpenters Count *
+                                        </label>
                                         <input
                                             type="number"
+                                            required
                                             min="1"
                                             max="50"
                                             value={dailyLogForm.carpentersCount}
                                             onChange={(e) => setDailyLogForm({ ...dailyLogForm, carpentersCount: parseInt(e.target.value, 10) || 1 })}
-                                            className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold focus:bg-white outline-none"
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-mono font-black text-black focus:bg-white outline-none"
                                         />
+                                        <span className="text-[10px] text-slate-600 font-bold mt-0.5 block">Mandatory (min 1 carpenter)</span>
                                     </div>
                                     <div>
-                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Hours Worked</label>
+                                        <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
+                                            Labours Count (Optional)
+                                        </label>
                                         <input
                                             type="number"
-                                            step="0.5"
-                                            min="1"
-                                            value={dailyLogForm.hoursWorked}
-                                            onChange={(e) => setDailyLogForm({ ...dailyLogForm, hoursWorked: e.target.value })}
-                                            className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold focus:bg-white outline-none"
+                                            min="0"
+                                            max="50"
+                                            value={dailyLogForm.laboursCount}
+                                            onChange={(e) => setDailyLogForm({ ...dailyLogForm, laboursCount: Math.max(0, parseInt(e.target.value, 10) || 0) })}
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-mono font-black text-black focus:bg-white outline-none"
                                         />
+                                        <span className="text-[10px] text-slate-600 font-bold mt-0.5 block">Not mandatory (optional)</span>
                                     </div>
                                 </div>
 
+                                {/* Remarks (Optional) */}
                                 <div>
-                                    <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Blockers / Material Issues (Optional)</label>
-                                    <input
-                                        type="text"
-                                        value={dailyLogForm.blockersOrIssues}
-                                        onChange={(e) => setDailyLogForm({ ...dailyLogForm, blockersOrIssues: e.target.value })}
-                                        placeholder="e.g. Edge banding tape ran out, raw ply delivery delayed"
-                                        className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white outline-none"
+                                    <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
+                                        Remarks (Optional)
+                                    </label>
+                                    <textarea
+                                        rows={2}
+                                        value={dailyLogForm.remarks}
+                                        onChange={(e) => setDailyLogForm({ ...dailyLogForm, remarks: e.target.value })}
+                                        placeholder="e.g. Assembled kitchen carcass units, materials inspected, site condition notes..."
+                                        className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-medium text-black focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none resize-none"
                                     />
                                 </div>
 
+                                {/* Attach Work Photos (Optional) */}
                                 <div>
                                     <div className="flex items-center justify-between mb-1">
-                                        <label className="text-[11px] font-black uppercase text-slate-500">
-                                            Attach Work Photos
+                                        <label className="text-xs font-black uppercase tracking-wider text-slate-900">
+                                            Attach Work Photos (Optional)
                                         </label>
-                                        <span className="text-[10px] font-bold text-amber-600">
-                                            {selectedPhotoFiles.length > 0 ? `${selectedPhotoFiles.length} new photo(s) selected` : 'Max 20 photos'}
+                                        <span className="text-[10px] font-bold text-amber-800">
+                                            {selectedPhotoFiles.length > 0 ? `${selectedPhotoFiles.length} photo(s) selected` : 'Optional (Max 20 photos)'}
                                         </span>
                                     </div>
 
@@ -2385,13 +2577,13 @@ const CarpenterManagement = () => {
                                         />
                                         <Camera className="mx-auto text-amber-600 mb-1.5" size={24} />
                                         <p className="text-xs font-bold text-slate-800">
-                                            {selectedPhotoFiles.length > 0 ? '+ Tap to Add More Photos' : 'Tap to upload photos of work done'}
+                                            {selectedPhotoFiles.length > 0 ? '+ Tap to Add More Photos' : 'Tap to upload photos of work done (Optional)'}
                                         </p>
-                                        <p className="text-[10px] text-slate-400 mt-0.5">Select multiple images from camera or gallery</p>
+                                        <p className="text-[10px] text-slate-500 mt-0.5">Optional — select images from camera or gallery</p>
                                     </div>
 
                                     {previewUrls.length > 0 && (
-                                        <div className="grid grid-cols-4 sm:grid-cols-5 gap-2 mt-3 p-2 bg-slate-50 rounded-xl border border-slate-200">
+                                        <div className="grid grid-cols-4 sm:grid-cols-5 gap-2 mt-3 p-2 bg-slate-50 rounded-xl border-2 border-slate-300">
                                             {previewUrls.map((url, i) => (
                                                 <div key={i} className="relative group w-full aspect-square rounded-lg overflow-hidden border border-slate-300 bg-black">
                                                     <img src={url} alt={`Preview ${i + 1}`} className="w-full h-full object-cover" />
@@ -2426,7 +2618,7 @@ const CarpenterManagement = () => {
                                         }}
                                         className="w-4 h-4 text-amber-600 rounded border-slate-300 focus:ring-amber-500"
                                     />
-                                    <span className="text-xs font-bold text-slate-700">
+                                    <span className="text-xs font-black text-slate-900">
                                         Mark Project 100% Completed
                                     </span>
                                 </label>
@@ -2747,8 +2939,8 @@ const CarpenterManagement = () => {
                                                                 </div>
 
                                                                 <div className="flex items-center gap-2">
-                                                                    <div className="text-[11px] text-slate-400 font-medium">
-                                                                        {log.carpentersCount} carpenter(s) • {log.hoursWorked} hrs worked
+                                                                    <div className="text-[11px] text-slate-800 font-bold">
+                                                                        {log.carpentersCount || 1} carpenter(s){log.laboursCount > 0 ? ` • ${log.laboursCount} labour(s)` : ''}
                                                                     </div>
                                                                     {canManage && (
                                                                         <div className="flex items-center gap-1 pl-1 border-l border-slate-200">
@@ -2776,14 +2968,9 @@ const CarpenterManagement = () => {
                                                                 </div>
                                                             </div>
 
-                                                            <p className="text-xs text-slate-700 leading-relaxed font-medium bg-white p-3 rounded-xl border border-slate-100">
-                                                                {log.workDoneText}
-                                                            </p>
-
-                                                            {log.blockersOrIssues && (
-                                                                <div className="flex items-center gap-1.5 text-[11px] text-rose-700 bg-rose-50 px-3 py-1.5 rounded-lg border border-rose-100">
-                                                                    <AlertTriangle size={13} className="flex-shrink-0" />
-                                                                    <span><strong>Issue/Blocker:</strong> {log.blockersOrIssues}</span>
+                                                            {(log.remarks || log.blockersOrIssues) && (
+                                                                <div className="text-xs text-slate-800 font-medium bg-white p-3 rounded-xl border border-slate-200">
+                                                                    <strong>Remarks:</strong> {log.remarks || log.blockersOrIssues}
                                                                 </div>
                                                             )}
 
