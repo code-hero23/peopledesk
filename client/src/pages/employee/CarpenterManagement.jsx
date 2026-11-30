@@ -658,15 +658,15 @@ const CarpenterManagement = () => {
     const renderStatusBadge = (status) => {
         switch (status) {
             case 'COMPLETED':
-                return <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-200">Completed</span>;
+                return <span className="px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-emerald-100 text-emerald-950 border border-emerald-400">Completed</span>;
             case 'IN_PROGRESS':
-                return <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-blue-100 text-blue-800 border border-blue-200">In Progress</span>;
+                return <span className="px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-blue-100 text-blue-950 border border-blue-400">In Progress</span>;
             case 'ASSIGNED':
-                return <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200">Assigned</span>;
+                return <span className="px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-amber-100 text-amber-950 border border-amber-400">Assigned</span>;
             case 'ON_HOLD':
-                return <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-rose-100 text-rose-800 border border-rose-200">On Hold</span>;
+                return <span className="px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-rose-100 text-rose-950 border border-rose-400">On Hold</span>;
             default:
-                return <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-800">{status}</span>;
+                return <span className="px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-slate-200 text-slate-950 border border-slate-300">{status}</span>;
         }
     };
 
@@ -777,13 +777,15 @@ const CarpenterManagement = () => {
     // Original AE colored pill styling from VoucherManagement
     const getAEPillStyle = (aeName) => {
         const lower = (aeName || '').toLowerCase().trim();
-        if (lower === 'balaji') return 'bg-orange-100 text-orange-800 border-orange-200';
-        if (lower === 'rajesh') return 'bg-purple-100 text-purple-800 border-purple-200';
-        if (lower === 'vijay') return 'bg-cyan-100 text-cyan-800 border-cyan-200';
-        if (lower === 'naveen') return 'bg-emerald-100 text-emerald-800 border-emerald-200';
-        if (lower === 'karthik') return 'bg-indigo-100 text-indigo-800 border-indigo-200';
-        if (lower === 'suresh') return 'bg-pink-100 text-pink-800 border-pink-200';
-        return 'bg-blue-100 text-blue-800 border-blue-200';
+        if (lower === 'balaji') return 'bg-orange-100 text-orange-950 border-orange-300';
+        if (lower === 'rajesh') return 'bg-purple-100 text-purple-950 border-purple-300';
+        if (lower === 'vijay') return 'bg-cyan-100 text-cyan-950 border-cyan-300';
+        if (lower === 'naveen') return 'bg-emerald-100 text-emerald-950 border-emerald-300';
+        if (lower === 'karthik') return 'bg-indigo-100 text-indigo-950 border-indigo-300';
+        if (lower === 'suresh') return 'bg-pink-100 text-pink-950 border-pink-300';
+        if (lower === 'sabarish') return 'bg-amber-100 text-amber-950 border-amber-300';
+        if (lower === 'prem') return 'bg-sky-100 text-sky-950 border-sky-300';
+        return 'bg-blue-100 text-blue-950 border-blue-300';
     };
 
     // Helper to find connected Carpenter Hub record for an assignment
@@ -1163,12 +1165,12 @@ const CarpenterManagement = () => {
                     </div>
                     <div>
                         <div className="flex items-center gap-2">
-                            <h1 className="text-xl sm:text-2xl font-black text-slate-800 tracking-tight">Carpenter Manager</h1>
-                            <span className="text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+                            <h1 className="text-xl sm:text-2xl font-black text-black tracking-tight">Carpenter Manager</h1>
+                            <span className="text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-950 border border-amber-300">
                                 {isAdmin ? 'Admin' : isChiefExecutive ? 'Chief Executive Operator' : 'Vendor Management'}
                             </span>
                         </div>
-                        <p className="text-xs sm:text-sm text-slate-500 font-medium">
+                        <p className="text-xs sm:text-sm text-slate-700 font-bold">
                             {activeTab === 'ASSIGN_SITE'
                                 ? 'Assign carpenters to client sites and track daily work done until completion'
                                 : 'Financial hub: client work orders, Cookscape rates, advances, and balances'}
@@ -1262,20 +1264,20 @@ const CarpenterManagement = () => {
             {/* ========================================================= */}
             {/* TABS: ASSIGN SITE & CARPENTER HUB (HUB FOR USER 1 & 2)    */}
             {/* ========================================================= */}
-            <div className="flex items-center gap-3 border-b border-slate-200 pb-2">
+            <div className="flex items-center gap-3 border-b-2 border-slate-200 pb-2">
                 <button
                     type="button"
                     onClick={() => setActiveTab('ASSIGN_SITE')}
                     className={`flex items-center gap-2.5 px-5 py-2.5 rounded-xl font-black text-xs uppercase tracking-wider transition-all ${
                         activeTab === 'ASSIGN_SITE'
                             ? 'bg-amber-600 text-white shadow-md shadow-amber-500/20'
-                            : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                            : 'bg-white text-slate-800 hover:bg-slate-100 border-2 border-slate-300 shadow-xs'
                     }`}
                 >
                     <HardHat size={15} />
                     <span>Assign Site</span>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] ${
-                        activeTab === 'ASSIGN_SITE' ? 'bg-amber-700/60 text-white' : 'bg-slate-100 text-slate-600'
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                        activeTab === 'ASSIGN_SITE' ? 'bg-amber-700/60 text-white' : 'bg-slate-200 text-slate-900'
                     }`}>
                         {stats.total}
                     </span>
@@ -1288,13 +1290,13 @@ const CarpenterManagement = () => {
                         className={`flex items-center gap-2.5 px-5 py-2.5 rounded-xl font-black text-xs uppercase tracking-wider transition-all ${
                             activeTab === 'CARPENTER_HUB'
                                 ? 'bg-amber-600 text-white shadow-md shadow-amber-500/20'
-                                : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                                : 'bg-white text-slate-800 hover:bg-slate-100 border-2 border-slate-300 shadow-xs'
                         }`}
                     >
                         <Wallet size={15} />
                         <span>Carpenter Hub</span>
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] ${
-                            activeTab === 'CARPENTER_HUB' ? 'bg-amber-700/60 text-white' : 'bg-slate-100 text-slate-600'
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                            activeTab === 'CARPENTER_HUB' ? 'bg-amber-700/60 text-white' : 'bg-slate-200 text-slate-900'
                         }`}>
                             {carpenterRecords.length}
                         </span>
@@ -1309,37 +1311,37 @@ const CarpenterManagement = () => {
                 <div className="space-y-6">
                     {/* KPI Cards Row */}
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-sm">
-                            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Sites</span>
-                            <div className="text-2xl sm:text-3xl font-black text-slate-800 mt-1">{stats.total}</div>
+                        <div className="bg-white p-4 sm:p-5 rounded-2xl border-2 border-slate-300 shadow-sm">
+                            <span className="text-xs font-black uppercase tracking-wider text-slate-700">Total Sites</span>
+                            <div className="text-2xl sm:text-3xl font-black text-black mt-1">{stats.total}</div>
                         </div>
-                        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-sm">
-                            <span className="text-[11px] font-bold uppercase tracking-wider text-blue-500">In Progress</span>
-                            <div className="text-2xl sm:text-3xl font-black text-blue-600 mt-1">{stats.inProgress}</div>
+                        <div className="bg-white p-4 sm:p-5 rounded-2xl border-2 border-slate-300 shadow-sm">
+                            <span className="text-xs font-black uppercase tracking-wider text-blue-900">In Progress</span>
+                            <div className="text-2xl sm:text-3xl font-black text-blue-900 mt-1">{stats.inProgress}</div>
                         </div>
-                        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-sm">
-                            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-500">Completed (100%)</span>
-                            <div className="text-2xl sm:text-3xl font-black text-emerald-600 mt-1">{stats.completed}</div>
+                        <div className="bg-white p-4 sm:p-5 rounded-2xl border-2 border-slate-300 shadow-sm">
+                            <span className="text-xs font-black uppercase tracking-wider text-emerald-900">Completed (100%)</span>
+                            <div className="text-2xl sm:text-3xl font-black text-emerald-900 mt-1">{stats.completed}</div>
                         </div>
-                        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-sm">
-                            <span className="text-[11px] font-bold uppercase tracking-wider text-amber-500">Average Progress</span>
-                            <div className="text-2xl sm:text-3xl font-black text-amber-600 mt-1 flex items-baseline gap-1">
+                        <div className="bg-white p-4 sm:p-5 rounded-2xl border-2 border-slate-300 shadow-sm">
+                            <span className="text-xs font-black uppercase tracking-wider text-amber-900">Average Progress</span>
+                            <div className="text-2xl sm:text-3xl font-black text-amber-900 mt-1 flex items-baseline gap-1">
                                 <span>{stats.avgProgress}%</span>
-                                <TrendingUp size={18} className="text-amber-500" />
+                                <TrendingUp size={18} className="text-amber-700" />
                             </div>
                         </div>
                     </div>
 
                     {/* Search & Status Filters Bar */}
-                    <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div className="bg-white p-4 rounded-2xl border-2 border-slate-300 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
                         <div className="relative flex-1 max-w-md">
-                            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+                            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-700" size={17} />
                             <input
                                 type="text"
                                 value={searchTerm}
                                 onChange={(e) => setSearchTerm(e.target.value)}
                                 placeholder="Search Client / Project, Carpenter, Address..."
-                                className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
+                                className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-black placeholder:text-slate-500 focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
                             />
                         </div>
 
@@ -1349,10 +1351,10 @@ const CarpenterManagement = () => {
                                     key={opt.value}
                                     type="button"
                                     onClick={() => setStatusFilter(opt.value)}
-                                    className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
+                                    className={`px-3.5 py-2 rounded-xl text-xs font-black whitespace-nowrap transition-all ${
                                         statusFilter === opt.value
-                                            ? 'bg-amber-600 text-white shadow-sm'
-                                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                                            ? 'bg-amber-600 text-white shadow-md'
+                                            : 'bg-slate-100 text-slate-900 border border-slate-300 hover:bg-slate-200'
                                     }`}
                                 >
                                     {opt.label}
@@ -1362,23 +1364,23 @@ const CarpenterManagement = () => {
                     </div>
 
                     {/* Table View */}
-                    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+                    <div className="bg-white rounded-2xl border-2 border-slate-300 shadow-sm overflow-hidden">
                         <div className="overflow-x-auto">
-                            <table className="w-full text-left border-collapse text-xs">
-                                <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider text-[10px] font-black select-none">
+                            <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                                <thead className="bg-slate-100 border-b-2 border-slate-300 text-slate-950 uppercase tracking-wider text-xs font-black select-none">
                                     <tr>
-                                        <th className="py-3.5 px-4 w-12 text-center">#</th>
-                                        <th className="py-3.5 px-4 min-w-[220px]">Client & Site Location</th>
-                                        <th className="py-3.5 px-4 min-w-[190px]">Assigned Carpenter</th>
-                                        <th className="py-3.5 px-4 min-w-[160px]">Work Progress</th>
+                                        <th className="py-4 px-4 w-12 text-center">#</th>
+                                        <th className="py-4 px-4 min-w-[220px]">Client & Site Location</th>
+                                        <th className="py-4 px-4 min-w-[190px]">Assigned Carpenter</th>
+                                        <th className="py-4 px-4 min-w-[160px]">Work Progress</th>
                                         {canViewHubFinancials && (
-                                            <th className="py-3.5 px-4 min-w-[190px]">Hub Financials</th>
+                                            <th className="py-4 px-4 min-w-[200px]">Hub Financials</th>
                                         )}
-                                        <th className="py-3.5 px-4 w-28 text-center">Status</th>
-                                        <th className="py-3.5 px-4 min-w-[180px] text-right">Actions</th>
+                                        <th className="py-4 px-4 w-32 text-center">Status</th>
+                                        <th className="py-4 px-4 min-w-[180px] text-right">Actions</th>
                                     </tr>
                                 </thead>
-                                <tbody className="divide-y divide-slate-100">
+                                <tbody className="divide-y divide-slate-200">
                                     {assignments.map((item, index) => {
                                         const projectName = item.clientName || item.siteName || 'Untitled Project';
                                         const progress = item.progressPercentage || 0;
@@ -1390,59 +1392,59 @@ const CarpenterManagement = () => {
                                             <tr
                                                 key={item.id}
                                                 onClick={() => openDetailsModal(item.id)}
-                                                className="hover:bg-amber-50/50 transition-colors group cursor-pointer"
+                                                className="hover:bg-amber-50/60 transition-colors group cursor-pointer border-b border-slate-200"
                                                 title="Click anywhere on row to view project timeline, carpenter history & work logs"
                                             >
-                                                <td className="py-3.5 px-4 text-center text-slate-400 font-mono font-bold">
+                                                <td className="py-4 px-4 text-center text-slate-800 font-mono font-black text-sm">
                                                     {index + 1}
                                                 </td>
 
-                                                <td className="py-3.5 px-4">
-                                                    <div className="font-black text-slate-900 text-xs tracking-tight group-hover:text-amber-700 transition-colors">
+                                                <td className="py-4 px-4">
+                                                    <div className="font-black text-black text-sm sm:text-base tracking-tight group-hover:text-amber-800 transition-colors">
                                                         {projectName}
                                                     </div>
-                                                    <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                                                         {item.aeName && (
-                                                            <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/80">
+                                                            <span className="inline-flex items-center gap-1 text-[11px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-md bg-amber-100 text-amber-950 border border-amber-300">
                                                                 <span>AE: {item.aeName}</span>
                                                             </span>
                                                         )}
                                                     </div>
                                                     {item.siteAddress && (
-                                                        <div className="flex items-center gap-1 text-[11px] text-slate-500 mt-1 truncate max-w-xs">
-                                                            <MapPin size={11} className="flex-shrink-0 text-amber-600" />
+                                                        <div className="flex items-center gap-1.5 text-xs text-slate-800 font-bold mt-1.5 truncate max-w-xs">
+                                                            <MapPin size={13} className="flex-shrink-0 text-amber-700" />
                                                             <span className="truncate">{item.siteAddress}</span>
                                                         </div>
                                                     )}
                                                 </td>
 
-                                                <td className="py-3.5 px-4">
-                                                    <div className="flex items-start gap-2">
-                                                        <div className="w-7 h-7 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center font-bold flex-shrink-0 mt-0.5">
-                                                            <HardHat size={14} />
+                                                <td className="py-4 px-4">
+                                                    <div className="flex items-start gap-2.5">
+                                                        <div className="w-8 h-8 rounded-xl bg-amber-150 text-amber-900 border border-amber-300 flex items-center justify-center font-bold flex-shrink-0 mt-0.5">
+                                                            <HardHat size={16} />
                                                         </div>
                                                         <div>
-                                                            <div className="font-bold text-slate-800 text-xs">{item.carpenterName}</div>
+                                                            <div className="font-black text-black text-sm">{item.carpenterName}</div>
                                                             {item.carpenterPhone ? (
                                                                 <a
                                                                     href={`tel:${item.carpenterPhone}`}
                                                                     onClick={(e) => e.stopPropagation()}
-                                                                    className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:text-blue-800 mt-0.5"
+                                                                    className="inline-flex items-center gap-1.5 text-xs font-black text-blue-900 hover:text-blue-950 mt-1"
                                                                     title="Call Carpenter"
                                                                 >
-                                                                    <Phone size={10} />
+                                                                    <Phone size={12} />
                                                                     <span>{item.carpenterPhone}</span>
                                                                 </a>
                                                             ) : (
-                                                                <span className="text-[10px] text-slate-400 italic block">No phone added</span>
+                                                                <span className="text-xs text-slate-500 font-medium italic block mt-0.5">No phone added</span>
                                                             )}
                                                             {pastCount > 0 && (
                                                                 <div className="mt-1">
                                                                     <span
-                                                                        className="inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200"
+                                                                        className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-slate-200 text-slate-900 border border-slate-300"
                                                                         title={`${pastCount} previous carpenter(s) worked on this site`}
                                                                     >
-                                                                        <History size={10} />
+                                                                        <History size={11} />
                                                                         <span>+{pastCount} past carpenter{pastCount > 1 ? 's' : ''}</span>
                                                                     </span>
                                                                 </div>
@@ -1451,15 +1453,15 @@ const CarpenterManagement = () => {
                                                     </div>
                                                 </td>
 
-                                                <td className="py-3.5 px-4">
-                                                    <div className="space-y-1">
+                                                <td className="py-4 px-4">
+                                                    <div className="space-y-1.5">
                                                         <div className="flex items-center justify-between text-xs">
-                                                            <span className="font-mono font-black text-slate-800">{progress}%</span>
-                                                            <span className="text-[10px] font-bold text-slate-400">
+                                                            <span className="font-mono font-black text-black text-sm">{progress}%</span>
+                                                            <span className="text-xs font-black text-slate-700">
                                                                 {progress >= 100 ? 'Completed' : 'Overall'}
                                                             </span>
                                                         </div>
-                                                        <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                                                        <div className="w-full bg-slate-200 h-2.5 rounded-full overflow-hidden">
                                                             <div
                                                                 className={`h-full ${progressColor} transition-all duration-500 rounded-full`}
                                                                 style={{ width: `${progress}%` }}
@@ -1469,15 +1471,15 @@ const CarpenterManagement = () => {
                                                 </td>
 
                                                 {canViewHubFinancials && (
-                                                    <td className="py-3.5 px-4" onClick={(e) => e.stopPropagation()}>
+                                                    <td className="py-4 px-4" onClick={(e) => e.stopPropagation()}>
                                                         {(() => {
                                                             const hubRec = findLinkedHubRecord(item);
                                                             if (hubRec) {
                                                                 return (
-                                                                    <div className="bg-gradient-to-br from-emerald-50 to-teal-50 border border-emerald-200/90 rounded-xl p-2.5 text-xs shadow-xs space-y-1">
+                                                                    <div className="bg-gradient-to-br from-emerald-50 to-teal-50 border-2 border-emerald-300 rounded-xl p-2.5 text-xs shadow-xs space-y-1">
                                                                         <div className="flex items-center justify-between gap-1">
-                                                                            <span className="text-[10px] font-black uppercase text-emerald-800 flex items-center gap-1">
-                                                                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                                                                            <span className="text-[11px] font-black uppercase text-emerald-950 flex items-center gap-1">
+                                                                                <span className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse"></span>
                                                                                 <span>Hub Linked</span>
                                                                             </span>
                                                                             <button
@@ -1487,18 +1489,18 @@ const CarpenterManagement = () => {
                                                                                     setActiveTab('CARPENTER_HUB');
                                                                                     setHubSearchTerm(hubRec.clientName || hubRec.siteName || '');
                                                                                 }}
-                                                                                className="text-[10px] font-bold text-emerald-700 hover:text-emerald-900 underline flex items-center gap-0.5"
+                                                                                className="text-[11px] font-black text-emerald-900 hover:text-emerald-950 underline flex items-center gap-0.5"
                                                                                 title="Open financial ledger in Carpenter Hub"
                                                                             >
                                                                                 <span>View Hub</span>
-                                                                                <ArrowUpRight size={11} />
+                                                                                <ArrowUpRight size={12} />
                                                                             </button>
                                                                         </div>
-                                                                        <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[11px] font-mono">
-                                                                            <div><span className="text-slate-400 font-sans text-[10px] block">WO Value</span> <strong className="text-slate-800">{formatCurrency(hubRec.workOrderValue)}</strong></div>
-                                                                            <div><span className="text-slate-400 font-sans text-[10px] block">Advance</span> <strong className="text-blue-700">{formatCurrency(hubRec.advance)}</strong></div>
-                                                                            <div><span className="text-slate-400 font-sans text-[10px] block">CS Rate</span> <strong className="text-teal-700">{formatCurrency(hubRec.cookscapeRate)}</strong></div>
-                                                                            <div><span className="text-slate-400 font-sans text-[10px] block">Balance</span> <strong className={hubRec.balance < 0 ? 'text-rose-600' : 'text-slate-800'}>{formatCurrency(hubRec.balance)}</strong></div>
+                                                                        <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-xs font-mono">
+                                                                            <div><span className="text-slate-700 font-black font-sans text-[10px] block">WO Value</span> <strong className="text-black font-black">{formatCurrency(hubRec.workOrderValue)}</strong></div>
+                                                                            <div><span className="text-slate-700 font-black font-sans text-[10px] block">Advance</span> <strong className="text-blue-950 font-black">{formatCurrency(hubRec.advance)}</strong></div>
+                                                                            <div><span className="text-slate-700 font-black font-sans text-[10px] block">CS Rate</span> <strong className="text-teal-950 font-black">{formatCurrency(hubRec.cookscapeRate)}</strong></div>
+                                                                            <div><span className="text-slate-700 font-black font-sans text-[10px] block">Balance</span> <strong className={hubRec.balance < 0 ? 'text-rose-900 font-black' : 'text-emerald-950 font-black'}>{formatCurrency(hubRec.balance)}</strong></div>
                                                                         </div>
                                                                     </div>
                                                                 );
@@ -1524,10 +1526,10 @@ const CarpenterManagement = () => {
                                                                         setActiveTab('CARPENTER_HUB');
                                                                         setShowHubModal(true);
                                                                     }}
-                                                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-dashed border-amber-300 rounded-xl text-[11px] font-bold transition-all shadow-xs"
+                                                                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-400 rounded-xl text-xs font-black transition-all shadow-xs"
                                                                     title="Create connected Carpenter Hub record"
                                                                 >
-                                                                    <Plus size={12} />
+                                                                    <Plus size={13} />
                                                                     <span>+ Add to Hub</span>
                                                                 </button>
                                                             );
@@ -1535,11 +1537,11 @@ const CarpenterManagement = () => {
                                                     </td>
                                                 )}
 
-                                                <td className="py-3.5 px-4 text-center">
+                                                <td className="py-4 px-4 text-center">
                                                     {renderStatusBadge(item.status)}
                                                 </td>
 
-                                                <td className="py-3.5 px-4 text-right">
+                                                <td className="py-4 px-4 text-right">
                                                     <div className="flex items-center justify-end gap-1.5">
                                                         <button
                                                             type="button"
@@ -1547,10 +1549,10 @@ const CarpenterManagement = () => {
                                                                 e.stopPropagation();
                                                                 handleOpenDailyLogModal(item);
                                                             }}
-                                                            className="inline-flex items-center gap-1 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold transition-colors shadow-sm"
+                                                            className="inline-flex items-center gap-1 px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-black transition-colors shadow-sm"
                                                             title="Note Daily Work Done"
                                                         >
-                                                            <Plus size={13} />
+                                                            <Plus size={14} />
                                                             <span>Log Work</span>
                                                         </button>
 
@@ -1562,10 +1564,10 @@ const CarpenterManagement = () => {
                                                                         e.stopPropagation();
                                                                         handleOpenAssignModal(item);
                                                                     }}
-                                                                    className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                                                                    className="p-2 text-slate-700 hover:text-blue-700 hover:bg-blue-100 rounded-xl transition-colors"
                                                                     title="Edit Site Project"
                                                                 >
-                                                                    <Edit3 size={14} />
+                                                                    <Edit3 size={15} />
                                                                 </button>
                                                                 <button
                                                                     type="button"
@@ -1573,10 +1575,10 @@ const CarpenterManagement = () => {
                                                                         e.stopPropagation();
                                                                         handleDeleteAssignment(item.id, projectName);
                                                                     }}
-                                                                    className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                                                                    className="p-2 text-slate-700 hover:text-rose-700 hover:bg-rose-100 rounded-xl transition-colors"
                                                                     title="Delete Site Project"
                                                                 >
-                                                                    <Trash2 size={14} />
+                                                                    <Trash2 size={15} />
                                                                 </button>
                                                             </>
                                                         )}
@@ -1609,72 +1611,72 @@ const CarpenterManagement = () => {
                 <div className="space-y-6">
                     {/* Financial Metrics Cards (Matching Original Export Sheet) */}
                     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
-                        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">
-                            <div className="flex items-center justify-between text-slate-400">
-                                <span className="text-[10px] font-bold uppercase tracking-wider">Total Work Orders</span>
-                                <FileSpreadsheet size={16} className="text-blue-500" />
+                        <div className="bg-white p-4 sm:p-5 rounded-2xl border-2 border-slate-300 shadow-sm">
+                            <div className="flex items-center justify-between text-slate-700">
+                                <span className="text-xs font-black uppercase tracking-wider text-slate-800">Total Work Orders</span>
+                                <FileSpreadsheet size={18} className="text-blue-600" />
                             </div>
-                            <div className="text-lg sm:text-xl font-black text-slate-800 mt-2 font-mono">
+                            <div className="text-xl sm:text-2xl font-black text-black mt-2 font-mono">
                                 {formatCurrency(hubMetrics.totalWO)}
                             </div>
-                            <span className="text-[10px] text-slate-400 mt-0.5 block">{hubMetrics.totalCount} Total Entries</span>
+                            <span className="text-xs text-slate-700 font-bold mt-1 block">{hubMetrics.totalCount} Total Entries</span>
                         </div>
 
-                        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">
-                            <div className="flex items-center justify-between text-slate-400">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-rose-500">Leo sir Rate (9%)</span>
-                                <TrendingUp size={16} className="text-rose-500" />
+                        <div className="bg-white p-4 sm:p-5 rounded-2xl border-2 border-slate-300 shadow-sm">
+                            <div className="flex items-center justify-between text-rose-800">
+                                <span className="text-xs font-black uppercase tracking-wider text-rose-900">Leo sir Rate (9%)</span>
+                                <TrendingUp size={18} className="text-rose-600" />
                             </div>
-                            <div className="text-lg sm:text-xl font-black text-rose-600 mt-2 font-mono">
+                            <div className="text-xl sm:text-2xl font-black text-rose-900 mt-2 font-mono">
                                 {formatCurrency(hubMetrics.totalLeo)}
                             </div>
-                            <span className="text-[10px] text-slate-400 mt-0.5 block">9% Labour Benchmark</span>
+                            <span className="text-xs text-slate-700 font-bold mt-1 block">9% Labour Benchmark</span>
                         </div>
 
-                        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">
-                            <div className="flex items-center justify-between text-slate-400">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-teal-600">Cookscape Rate</span>
-                                <IndianRupee size={16} className="text-teal-600" />
+                        <div className="bg-white p-4 sm:p-5 rounded-2xl border-2 border-slate-300 shadow-sm">
+                            <div className="flex items-center justify-between text-teal-800">
+                                <span className="text-xs font-black uppercase tracking-wider text-teal-950">Cookscape Rate</span>
+                                <IndianRupee size={18} className="text-teal-700" />
                             </div>
-                            <div className="text-lg sm:text-xl font-black text-teal-600 mt-2 font-mono">
+                            <div className="text-xl sm:text-2xl font-black text-teal-950 mt-2 font-mono">
                                 {formatCurrency(hubMetrics.totalCS)}
                             </div>
-                            <span className="text-[10px] text-slate-400 mt-0.5 block">Contractor rate base</span>
+                            <span className="text-xs text-slate-700 font-bold mt-1 block">Contractor rate base</span>
                         </div>
 
-                        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">
-                            <div className="flex items-center justify-between text-slate-400">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600">Advance Paid</span>
-                                <Wallet size={16} className="text-emerald-600" />
+                        <div className="bg-white p-4 sm:p-5 rounded-2xl border-2 border-slate-300 shadow-sm">
+                            <div className="flex items-center justify-between text-emerald-800">
+                                <span className="text-xs font-black uppercase tracking-wider text-emerald-950">Advance Paid</span>
+                                <Wallet size={18} className="text-emerald-700" />
                             </div>
-                            <div className="text-lg sm:text-xl font-black text-emerald-600 mt-2 font-mono">
+                            <div className="text-xl sm:text-2xl font-black text-emerald-950 mt-2 font-mono">
                                 {formatCurrency(hubMetrics.totalAdvance)}
                             </div>
-                            <span className="text-[10px] text-slate-400 mt-0.5 block">Disbursed to carpenters</span>
+                            <span className="text-xs text-slate-700 font-bold mt-1 block">Disbursed to carpenters</span>
                         </div>
 
-                        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm col-span-2 sm:col-span-1">
-                            <div className="flex items-center justify-between text-slate-400">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-rose-600">Balance Payable</span>
-                                <AlertCircle size={16} className="text-rose-600" />
+                        <div className="bg-white p-4 sm:p-5 rounded-2xl border-2 border-slate-300 shadow-sm col-span-2 sm:col-span-1">
+                            <div className="flex items-center justify-between text-rose-800">
+                                <span className="text-xs font-black uppercase tracking-wider text-rose-950">Balance Payable</span>
+                                <AlertCircle size={18} className="text-rose-600" />
                             </div>
-                            <div className="text-lg sm:text-xl font-black text-rose-600 mt-2 font-mono">
+                            <div className="text-xl sm:text-2xl font-black text-rose-900 mt-2 font-mono">
                                 {formatCurrency(hubMetrics.totalBalance)}
                             </div>
-                            <span className="text-[10px] text-slate-400 mt-0.5 block">Cookscape - Advance</span>
+                            <span className="text-xs text-slate-700 font-bold mt-1 block">Cookscape - Advance</span>
                         </div>
                     </div>
 
                     {/* Filter & Export Bar */}
-                    <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div className="bg-white p-4 rounded-2xl border-2 border-slate-300 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
                         <div className="relative flex-1 max-w-md">
-                            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+                            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-700" size={17} />
                             <input
                                 type="text"
                                 value={hubSearchTerm}
                                 onChange={(e) => setHubSearchTerm(e.target.value)}
-                                placeholder="Search AE, Client, Site, Carpenter, Remarks..."
-                                className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
+                                placeholder="Search AE, Client, Site, Carpenter..."
+                                className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-black placeholder:text-slate-500 focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
                             />
                         </div>
 
@@ -1683,7 +1685,7 @@ const CarpenterManagement = () => {
                             <select
                                 value={hubSelectedStatus}
                                 onChange={(e) => setHubSelectedStatus(e.target.value)}
-                                className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none"
+                                className="px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-black text-slate-900 outline-none"
                             >
                                 <option value="ALL">All Statuses</option>
                                 {CARPENTER_HUB_STATUSES.map(s => (
@@ -1695,7 +1697,7 @@ const CarpenterManagement = () => {
                             <select
                                 value={hubSelectedAE}
                                 onChange={(e) => setHubSelectedAE(e.target.value)}
-                                className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none"
+                                className="px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-black text-slate-900 outline-none"
                             >
                                 <option value="ALL">All AEs ({distinctAEs.length})</option>
                                 {distinctAEs.map(ae => (
@@ -1708,160 +1710,150 @@ const CarpenterManagement = () => {
                                 type="button"
                                 onClick={handleHubExport}
                                 disabled={isExportingHub}
-                                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm disabled:opacity-50"
+                                className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs sm:text-sm font-black transition-all shadow-sm disabled:opacity-50"
                                 title="Export Carpenter Hub Excel"
                             >
-                                <Download size={14} className={isExportingHub ? 'animate-bounce' : ''} />
+                                <Download size={15} className={isExportingHub ? 'animate-bounce' : ''} />
                                 <span>{isExportingHub ? 'Exporting...' : 'Export Excel'}</span>
                             </button>
                         </div>
                     </div>
 
-                    {/* Carpenter Hub Table (Matching Export Sheet Fields) */}
-                    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+                    {/* Carpenter Hub Table (Enlarged, Remarks and Date removed) */}
+                    <div className="bg-white rounded-2xl border-2 border-slate-300 shadow-md overflow-hidden">
                         <div className="overflow-x-auto">
-                            <table className="w-full text-left border-collapse text-xs">
-                                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider text-[10px] font-black select-none">
+                            <table className="w-full text-left border-collapse text-sm sm:text-base">
+                                <thead className="bg-slate-100 border-b-2 border-slate-300 text-slate-950 uppercase tracking-wider text-xs sm:text-sm font-black select-none">
                                     <tr>
-                                        <th className="py-3.5 px-3 w-10 text-center">#</th>
-                                        <th className="py-3.5 px-3 min-w-[120px]">AE NAME</th>
-                                        <th className="py-3.5 px-3 min-w-[150px]">Client Name</th>
-                                        <th className="py-3.5 px-3 min-w-[160px]">Site Name</th>
-                                        <th className="py-3.5 px-3 min-w-[140px]">Carpenter Name</th>
-                                        <th className="py-3.5 px-3 min-w-[130px] text-right bg-rose-50/90 text-rose-900 border-l border-rose-200 font-black">Work Order value</th>
-                                        <th className="py-3.5 px-3 min-w-[120px] text-right bg-rose-50/90 text-rose-900 font-black">Leo sir Rate</th>
-                                        <th className="py-3.5 px-3 min-w-[120px] text-right bg-rose-50/90 text-rose-900 font-black">Cookscape Rate</th>
-                                        <th className="py-3.5 px-3 min-w-[110px] text-right bg-rose-50/90 text-rose-900 font-black">Advance</th>
-                                        <th className="py-3.5 px-3 min-w-[110px] text-right bg-rose-50/90 text-rose-900 border-r border-rose-200 font-black">Balance</th>
-                                        <th className="py-3.5 px-3 min-w-[120px]">Status</th>
-                                        <th className="py-3.5 px-3 min-w-[130px]">Remarks</th>
-                                        <th className="py-3.5 px-3 min-w-[90px]">Created</th>
-                                        <th className="py-3.5 px-3 min-w-[160px]">Assigned Site Work</th>
-                                        <th className="py-3.5 px-3 w-20 text-right">Actions</th>
+                                        <th className="py-4 px-4 w-12 text-center">#</th>
+                                        <th className="py-4 px-4 min-w-[130px]">AE NAME</th>
+                                        <th className="py-4 px-4 min-w-[180px]">Client Name</th>
+                                        <th className="py-4 px-4 min-w-[180px]">Site Name</th>
+                                        <th className="py-4 px-4 min-w-[160px]">Carpenter Name</th>
+                                        <th className="py-4 px-4 min-w-[160px] text-right bg-rose-100/80 text-rose-950 border-l-2 border-rose-300 font-black">Work Order value</th>
+                                        <th className="py-4 px-4 min-w-[140px] text-right bg-rose-100/80 text-rose-950 font-black">Leo sir Rate</th>
+                                        <th className="py-4 px-4 min-w-[150px] text-right bg-rose-100/80 text-rose-950 font-black">Cookscape Rate</th>
+                                        <th className="py-4 px-4 min-w-[130px] text-right bg-rose-100/80 text-rose-950 font-black">Advance</th>
+                                        <th className="py-4 px-4 min-w-[130px] text-right bg-rose-100/80 text-rose-950 border-r-2 border-rose-300 font-black">Balance</th>
+                                        <th className="py-4 px-4 min-w-[140px]">Status</th>
+                                        <th className="py-4 px-4 min-w-[180px]">Assigned Site Work</th>
+                                        <th className="py-4 px-4 w-24 text-right">Actions</th>
                                     </tr>
                                 </thead>
-                                <tbody className="divide-y divide-slate-100">
+                                <tbody className="divide-y divide-slate-200">
                                     {filteredHubRecords.map((item, index) => {
                                         const linkedAssign = findLinkedAssignment(item);
                                         const balNum = Number(item.balance) || 0;
                                         return (
-                                            <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
-                                                <td className="py-3 px-3 text-center text-slate-400 font-mono font-bold">
+                                            <tr key={item.id} className="hover:bg-amber-50/40 transition-colors border-b border-slate-200">
+                                                <td className="py-4 px-4 text-center text-slate-800 font-mono font-black text-sm">
                                                     {index + 1}
                                                 </td>
 
-                                                <td className="py-3 px-3">
-                                                    <span className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider border ${getAEPillStyle(item.aeName)}`}>
+                                                <td className="py-4 px-4">
+                                                    <span className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider border-2 shadow-xs ${getAEPillStyle(item.aeName)}`}>
                                                         {item.aeName || '—'}
                                                     </span>
                                                 </td>
 
-                                                <td className="py-3 px-3 font-bold text-slate-800">
+                                                <td className="py-4 px-4 font-black text-black text-base tracking-tight">
                                                     {item.clientName || '—'}
                                                 </td>
 
-                                                <td className="py-3 px-3 font-semibold text-slate-700">
+                                                <td className="py-4 px-4 font-bold text-slate-900 text-sm">
                                                     {item.siteName || '—'}
                                                 </td>
 
-                                                <td className="py-3 px-3">
-                                                    <div className="flex items-center gap-1.5 font-bold text-slate-800">
-                                                        <HardHat size={13} className="text-amber-600 flex-shrink-0" />
+                                                <td className="py-4 px-4">
+                                                    <div className="flex items-center gap-2 font-black text-black text-sm sm:text-base">
+                                                        <HardHat size={16} className="text-amber-600 flex-shrink-0" />
                                                         <span>{item.carpenterName || '—'}</span>
                                                     </div>
                                                 </td>
 
-                                                <td className="py-3 px-3 text-right font-mono font-bold text-slate-900 bg-rose-50/20 border-l border-rose-100/60">
+                                                <td className="py-4 px-4 text-right font-mono font-black text-base sm:text-lg text-black bg-rose-50/40 border-l-2 border-rose-200">
                                                     {formatCurrency(item.workOrderValue)}
                                                 </td>
 
-                                                <td className="py-3 px-3 text-right font-mono font-bold text-slate-700 bg-rose-50/20">
+                                                <td className="py-4 px-4 text-right font-mono font-black text-base sm:text-lg text-rose-900 bg-rose-50/40">
                                                     {formatCurrency(item.leoSirRate || (item.workOrderValue * 0.09))}
                                                 </td>
 
-                                                <td className="py-3 px-3 text-right font-mono font-bold text-slate-900 bg-rose-50/20">
+                                                <td className="py-4 px-4 text-right font-mono font-black text-base sm:text-lg text-teal-950 bg-rose-50/40">
                                                     {formatCurrency(item.cookscapeRate)}
                                                 </td>
 
-                                                <td className="py-3 px-3 text-right font-mono font-bold text-slate-900 bg-rose-50/20">
+                                                <td className="py-4 px-4 text-right font-mono font-black text-base sm:text-lg text-blue-950 bg-rose-50/40">
                                                     {formatCurrency(item.advance)}
                                                 </td>
 
-                                                <td className="py-3 px-3 text-right font-mono font-black bg-rose-50/20 border-r border-rose-100/60">
-                                                    <span className={`inline-block px-1.5 py-0.5 rounded font-mono ${
+                                                <td className="py-4 px-4 text-right font-mono font-black text-base sm:text-lg bg-rose-50/40 border-r-2 border-rose-200">
+                                                    <span className={`inline-block px-2.5 py-1 rounded-lg font-mono ${
                                                         balNum < 0
-                                                            ? 'text-rose-600 bg-rose-100/80 font-black'
-                                                            : 'text-emerald-700 font-bold'
+                                                            ? 'text-rose-900 bg-rose-100 border border-rose-400 font-black'
+                                                            : 'text-emerald-950 bg-emerald-100 border border-emerald-400 font-black'
                                                     }`}>
                                                         {formatCurrency(item.balance)}
                                                     </span>
                                                 </td>
 
-                                                <td className="py-3 px-3">
+                                                <td className="py-4 px-4">
                                                     {(() => {
                                                         const s = (item.status || 'Pending').trim();
                                                         const lower = s.toLowerCase();
                                                         if (lower.includes('snag')) {
                                                             return (
-                                                                <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300">
+                                                                <span className="px-3 py-1.5 rounded-full text-xs font-black uppercase tracking-wider bg-amber-100 text-amber-950 border border-amber-400">
                                                                     Snag work
                                                                 </span>
                                                             );
                                                         }
                                                         if (lower.includes('completed')) {
                                                             return (
-                                                                <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                                                <span className="px-3 py-1.5 rounded-full text-xs font-black uppercase tracking-wider bg-emerald-100 text-emerald-950 border border-emerald-400">
                                                                     Completed
                                                                 </span>
                                                             );
                                                         }
                                                         if (lower.includes('hold')) {
                                                             return (
-                                                                <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-rose-100 text-rose-800 border border-rose-200">
+                                                                <span className="px-3 py-1.5 rounded-full text-xs font-black uppercase tracking-wider bg-rose-100 text-rose-950 border border-rose-400">
                                                                     Hold
                                                                 </span>
                                                             );
                                                         }
                                                         return (
-                                                            <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-blue-100 text-blue-800 border border-blue-200">
+                                                            <span className="px-3 py-1.5 rounded-full text-xs font-black uppercase tracking-wider bg-blue-100 text-blue-950 border border-blue-400">
                                                                 {s}
                                                             </span>
                                                         );
                                                     })()}
                                                 </td>
 
-                                                <td className="py-3 px-3 text-[11px] text-slate-500 italic truncate max-w-[140px]" title={item.remarks || ''}>
-                                                    {item.remarks || '—'}
-                                                </td>
-
-                                                <td className="py-3 px-3 text-[11px] text-slate-400 font-medium whitespace-nowrap">
-                                                    {item.createdAt ? new Date(item.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: '2-digit' }) : '—'}
-                                                </td>
-
-                                                <td className="py-3 px-3">
+                                                <td className="py-4 px-4">
                                                     {linkedAssign ? (
-                                                        <div className="bg-blue-50/80 border border-blue-200/90 rounded-xl p-2 text-xs min-w-[140px] space-y-1">
+                                                        <div className="bg-blue-50/90 border-2 border-blue-200 rounded-xl p-2.5 text-xs min-w-[150px] space-y-1.5">
                                                             <div className="flex items-center justify-between gap-1">
-                                                                <span className="text-[10px] font-black uppercase text-blue-800 flex items-center gap-1">
-                                                                    <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse"></span>
+                                                                <span className="text-[11px] font-black uppercase text-blue-950 flex items-center gap-1">
+                                                                    <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse"></span>
                                                                     <span>Site Active</span>
                                                                 </span>
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => openDetailsModal(linkedAssign.id)}
-                                                                    className="text-[10px] font-bold text-blue-700 hover:text-blue-900 underline flex items-center gap-0.5"
+                                                                    className="text-[11px] font-black text-blue-900 hover:text-blue-950 underline flex items-center gap-0.5"
                                                                     title="View Day-by-Day Daily Logs & Site Photos"
                                                                 >
                                                                     <span>Logs ({linkedAssign.totalLogsCount || 0})</span>
-                                                                    <Eye size={10} />
+                                                                    <Eye size={12} />
                                                                 </button>
                                                             </div>
                                                             <div className="space-y-1">
-                                                                <div className="flex items-center justify-between text-[11px]">
-                                                                    <span className="font-mono font-black text-slate-800">{linkedAssign.progressPercentage || 0}%</span>
-                                                                    <span className="text-[9px] font-bold text-slate-400 uppercase">{linkedAssign.status}</span>
+                                                                <div className="flex items-center justify-between text-xs">
+                                                                    <span className="font-mono font-black text-black">{linkedAssign.progressPercentage || 0}%</span>
+                                                                    <span className="text-[10px] font-black text-slate-700 uppercase">{linkedAssign.status}</span>
                                                                 </div>
-                                                                <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
+                                                                <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
                                                                     <div
                                                                         className={`h-full ${getProgressColor(linkedAssign.progressPercentage || 0)} rounded-full`}
                                                                         style={{ width: `${linkedAssign.progressPercentage || 0}%` }}
@@ -1892,33 +1884,33 @@ const CarpenterManagement = () => {
                                                                 setActiveTab('ASSIGN_SITE');
                                                                 setShowAssignModal(true);
                                                             }}
-                                                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-800 border border-dashed border-slate-300 rounded-xl text-[11px] font-bold transition-all"
+                                                            className="inline-flex items-center gap-1.5 px-3 py-2 bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 rounded-xl text-xs font-black transition-all shadow-xs"
                                                             title="Assign carpenter to site for this project"
                                                         >
-                                                            <HardHat size={12} className="text-amber-600" />
+                                                            <HardHat size={13} className="text-amber-700" />
                                                             <span>+ Assign Site</span>
                                                         </button>
                                                     )}
                                                 </td>
 
-                                                <td className="py-3 px-3 text-right">
+                                                <td className="py-4 px-4 text-right">
                                                     {canManage && (
-                                                        <div className="flex items-center justify-end gap-1">
+                                                        <div className="flex items-center justify-end gap-1.5">
                                                             <button
                                                                 type="button"
                                                                 onClick={() => handleOpenHubEdit(item)}
-                                                                className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                                                                className="p-2 text-slate-700 hover:text-blue-700 hover:bg-blue-100 rounded-xl transition-colors"
                                                                 title="Edit Record"
                                                             >
-                                                                <Edit3 size={14} />
+                                                                <Edit3 size={16} />
                                                             </button>
                                                             <button
                                                                 type="button"
                                                                 onClick={() => handleHubDelete(item.id)}
-                                                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                                                                className="p-2 text-slate-700 hover:text-rose-700 hover:bg-rose-100 rounded-xl transition-colors"
                                                                 title="Delete Record"
                                                             >
-                                                                <Trash2 size={14} />
+                                                                <Trash2 size={16} />
                                                             </button>
                                                         </div>
                                                     )}
@@ -2056,7 +2048,7 @@ const CarpenterManagement = () => {
                                 )}
 
                                 <div>
-                                    <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
+                                    <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
                                         Client Name *
                                     </label>
                                     <input
@@ -2065,19 +2057,19 @@ const CarpenterManagement = () => {
                                         value={assignForm.clientName}
                                         onChange={(e) => setAssignForm({ ...assignForm, clientName: e.target.value })}
                                         placeholder="e.g. Mr. Rajesh Sharma"
-                                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
+                                        className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-black focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
                                     />
                                 </div>
 
                                 <div>
                                     <div className="flex items-center justify-between mb-1">
-                                        <label className="text-[11px] font-black uppercase text-slate-600">
+                                        <label className="text-xs font-black uppercase tracking-wider text-slate-900">
                                             AE Name *
                                         </label>
                                         <button
                                             type="button"
                                             onClick={() => setIsCustomAssignAE(!isCustomAssignAE)}
-                                            className="text-[10px] font-bold text-amber-600 hover:text-amber-700 underline"
+                                            className="text-xs font-black text-amber-800 hover:text-amber-950 underline"
                                         >
                                             {isCustomAssignAE ? '← Dropdown' : '+ Custom AE'}
                                         </button>
@@ -2090,7 +2082,7 @@ const CarpenterManagement = () => {
                                             value={assignForm.aeName}
                                             onChange={(e) => setAssignForm({ ...assignForm, aeName: e.target.value })}
                                             placeholder="Type AE name..."
-                                            className="w-full px-3.5 py-2.5 bg-white border border-amber-300 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-amber-500 outline-none"
+                                            className="w-full px-3.5 py-2.5 bg-white border-2 border-amber-400 rounded-xl text-xs sm:text-sm font-black text-black focus:ring-2 focus:ring-amber-500 outline-none"
                                         />
                                     ) : (
                                         <select
@@ -2104,7 +2096,7 @@ const CarpenterManagement = () => {
                                                     setAssignForm({ ...assignForm, aeName: e.target.value });
                                                 }
                                             }}
-                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-black text-slate-900 focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
                                         >
                                             <option value="">-- Select AE Name * --</option>
                                             {modalAssignAEOptions.map((ae) => (
@@ -2116,7 +2108,7 @@ const CarpenterManagement = () => {
                                 </div>
 
                                 <div>
-                                    <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
+                                    <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
                                         Site Location *
                                     </label>
                                     <input
@@ -2125,13 +2117,13 @@ const CarpenterManagement = () => {
                                         value={assignForm.siteAddress}
                                         onChange={(e) => setAssignForm({ ...assignForm, siteAddress: e.target.value })}
                                         placeholder="e.g. Flat 402, Whitefield Main Road, Bangalore"
-                                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
+                                        className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-black focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
                                     />
                                 </div>
 
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                                     <div>
-                                        <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
+                                        <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
                                             Carpenter Name *
                                         </label>
                                         <input
@@ -2140,11 +2132,11 @@ const CarpenterManagement = () => {
                                             value={assignForm.carpenterName}
                                             onChange={(e) => setAssignForm({ ...assignForm, carpenterName: e.target.value })}
                                             placeholder="e.g. Ramesh Kumar"
-                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-black focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
                                         />
                                     </div>
                                     <div>
-                                        <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
+                                        <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
                                             Carpenter Number (10 digit number) *
                                         </label>
                                         <input
@@ -2157,9 +2149,9 @@ const CarpenterManagement = () => {
                                                 setAssignForm({ ...assignForm, carpenterPhone: digits });
                                             }}
                                             placeholder="e.g. 9876543210"
-                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-mono font-black text-black focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
                                         />
-                                        <span className="text-[10px] text-slate-400 mt-0.5 block">
+                                        <span className="text-[11px] text-slate-700 font-bold mt-0.5 block">
                                             {assignForm.carpenterPhone.length}/10 digits
                                             {assignForm.carpenterPhone.length === 10 ? ' ✓' : ''}
                                         </span>
@@ -2167,37 +2159,37 @@ const CarpenterManagement = () => {
                                 </div>
 
                                 <div>
-                                    <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
+                                    <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
                                         Work Start Date
                                     </label>
                                     <input
                                         type="date"
                                         value={assignForm.startDate}
                                         onChange={(e) => setAssignForm({ ...assignForm, startDate: e.target.value })}
-                                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none focus:bg-white focus:ring-2 focus:ring-amber-500"
+                                        className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-black text-slate-900 outline-none focus:bg-white focus:ring-2 focus:ring-amber-500"
                                     />
-                                    <span className="text-[10px] text-slate-400 mt-0.5 block">
+                                    <span className="text-[11px] text-slate-700 font-bold mt-0.5 block">
                                         Initial status will be set to In Progress (0% completed)
                                     </span>
                                 </div>
 
                                 {canViewHubFinancials && (
-                                    <div className="p-3 bg-amber-50/70 border border-amber-200/80 rounded-2xl space-y-1">
+                                    <div className="p-3.5 bg-amber-50/80 border-2 border-amber-300 rounded-2xl space-y-1">
                                         <div className="flex items-center justify-between">
-                                            <label className="text-[11px] font-black uppercase text-amber-900 flex items-center gap-1.5">
-                                                <Wallet size={13} className="text-amber-700" />
+                                            <label className="text-xs font-black uppercase text-amber-950 flex items-center gap-1.5">
+                                                <Wallet size={14} className="text-amber-800" />
                                                 <span>Work Order Value (₹) — Carpenter Hub</span>
                                             </label>
-                                            <span className="text-[10px] text-amber-700 font-semibold">Optional</span>
+                                            <span className="text-xs text-amber-900 font-bold">Optional</span>
                                         </div>
                                         <input
                                             type="number"
                                             value={assignForm.workOrderValue || ''}
                                             onChange={(e) => setAssignForm({ ...assignForm, workOrderValue: e.target.value })}
                                             placeholder="e.g. 450000 (auto-creates ledger in Carpenter Hub)"
-                                            className="w-full px-3.5 py-2.5 bg-white border border-amber-200 rounded-xl text-xs font-mono font-bold text-slate-800 outline-none focus:ring-2 focus:ring-amber-500"
+                                            className="w-full px-3.5 py-2.5 bg-white border-2 border-amber-300 rounded-xl text-xs sm:text-sm font-mono font-black text-black outline-none focus:ring-2 focus:ring-amber-500"
                                         />
-                                        <p className="text-[10px] text-slate-500">
+                                        <p className="text-xs text-slate-700 font-bold">
                                             Once work is logged, Carpenter Hub automatically tracks progress, advances, and remaining balance.
                                         </p>
                                     </div>
