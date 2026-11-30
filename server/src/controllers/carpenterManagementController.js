@@ -92,6 +92,12 @@ const ensureTables = async () => {
         await prisma.$executeRawUnsafe(`
             ALTER TABLE "CarpenterSiteAssignment" ADD COLUMN IF NOT EXISTS "carpenterRecordId" INTEGER;
         `);
+        await prisma.$executeRawUnsafe(`
+            ALTER TABLE "CarpenterSiteAssignment" ADD COLUMN IF NOT EXISTS "carpentersHistory" JSONB DEFAULT '[]'::jsonb;
+        `);
+        await prisma.$executeRawUnsafe(`
+            ALTER TABLE "CarpenterDailyWorkLog" ADD COLUMN IF NOT EXISTS "carpenterNames" TEXT;
+        `);
         tablesReady = true;
     } catch (err) {
         console.error('ensureTables (CarpenterManagement) error:', err.message);
@@ -267,13 +273,23 @@ const createAssignment = async (req, res) => {
             }
         }
 
+        const initialHistory = [{
+            carpenterName: carpenterName.trim(),
+            carpenterPhone: (carpenterPhone || '').trim(),
+            startDate: parsedStartDate,
+            endDate: null,
+            status: 'ACTIVE',
+            assignedByName: req.user.name,
+            assignedAt: new Date()
+        }];
+
         const inserted = await prisma.$queryRawUnsafe(`
             INSERT INTO "CarpenterSiteAssignment" (
                 "siteName", "clientName", "aeName", "siteAddress", "carpenterName", "carpenterPhone",
                 "assignedById", "assignedByName", "startDate", "targetDate", "scopeOfWork",
-                "progressPercentage", "status", "remarks", "carpenterRecordId", "createdAt", "updatedAt"
+                "progressPercentage", "status", "remarks", "carpenterRecordId", "carpentersHistory", "createdAt", "updatedAt"
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW(), NOW())
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, NOW(), NOW())
             RETURNING *
         `, 
             unifiedName, 
@@ -290,7 +306,8 @@ const createAssignment = async (req, res) => {
             initialProg, 
             finalStatus, 
             remarks || '',
-            linkedHubId
+            linkedHubId,
+            JSON.stringify(initialHistory)
         );
 
         const newAssignment = inserted[0];
@@ -369,21 +386,93 @@ const updateAssignment = async (req, res) => {
             if (!finalCompleted) finalCompleted = new Date();
         }
 
+        // Carpenter history tracking if carpenter name changed
+        let curHistory = cur.carpentersHistory || [];
+        if (typeof curHistory === 'string') {
+            try { curHistory = JSON.parse(curHistory); } catch { curHistory = []; }
+        }
+        if (carpenterName && carpenterName.trim() && (cur.carpenterName || '').trim() && carpenterName.trim().toLowerCase() !== cur.carpenterName.trim().toLowerCase()) {
+            curHistory.push({
+                carpenterName: cur.carpenterName,
+                carpenterPhone: cur.carpenterPhone || '',
+                startDate: cur.startDate,
+                endDate: new Date(),
+                relievedByName: req.user.name,
+                reason: req.body.handoverReason || 'Carpenter changed in assignment'
+            });
+        }
+
         const updated = await prisma.$queryRawUnsafe(`
             UPDATE "CarpenterSiteAssignment"
             SET "siteName" = $1, "clientName" = $2, "aeName" = $3, "siteAddress" = $4, "carpenterName" = $5,
                 "carpenterPhone" = $6, "startDate" = $7, "targetDate" = $8, "completedDate" = $9,
                 "scopeOfWork" = $10, "progressPercentage" = $11, "status" = $12, "remarks" = $13,
-                "carpenterRecordId" = $14,
+                "carpenterRecordId" = $14, "carpentersHistory" = $15::jsonb,
                 "updatedAt" = NOW()
-            WHERE id = $15
+            WHERE id = $16
             RETURNING *
-        `, finalSite, finalClient, finalAEName, finalAddress, finalCarpenter, finalPhone, finalStart, finalTarget, finalCompleted, finalScope, finalProg, finalStatus, finalRemarks, finalRecordId, id);
+        `, finalSite, finalClient, finalAEName, finalAddress, finalCarpenter, finalPhone, finalStart, finalTarget, finalCompleted, finalScope, finalProg, finalStatus, finalRemarks, finalRecordId, JSON.stringify(curHistory), id);
 
         res.json(updated[0] || { message: 'Updated successfully' });
     } catch (error) {
         console.error('Failed to update assignment:', error);
         res.status(500).json({ message: 'Failed to update assignment', error: error.message });
+    }
+};
+
+// @desc    Explicitly change/handover carpenter on a site with history tracking
+// @route   POST /api/carpenter-management/assignments/:id/change-carpenter
+// @access  Private (Vendor Management, Admin, Chief Executive Operator)
+const changeCarpenter = async (req, res) => {
+    if (!isAuthorized(req.user)) {
+        return res.status(403).json({ message: 'Not authorized' });
+    }
+    await ensureTables();
+    try {
+        const id = parseInt(req.params.id, 10);
+        const { newCarpenterName, newCarpenterPhone, handoverDate, handoverReason } = req.body;
+        if (!newCarpenterName || !newCarpenterName.trim()) {
+            return res.status(400).json({ message: 'New carpenter name is required' });
+        }
+
+        const existing = await prisma.$queryRawUnsafe(`SELECT * FROM "CarpenterSiteAssignment" WHERE id = $1`, id);
+        if (!existing || existing.length === 0) {
+            return res.status(404).json({ message: 'Assignment not found' });
+        }
+        const cur = existing[0];
+        let history = cur.carpentersHistory || [];
+        if (typeof history === 'string') {
+            try { history = JSON.parse(history); } catch { history = []; }
+        }
+
+        const effectiveDate = handoverDate ? new Date(handoverDate) : new Date();
+
+        history.push({
+            carpenterName: cur.carpenterName,
+            carpenterPhone: cur.carpenterPhone || '',
+            startDate: cur.startDate,
+            endDate: effectiveDate,
+            relievedByName: req.user.name,
+            reason: handoverReason || 'Carpenter transition'
+        });
+
+        const updated = await prisma.$queryRawUnsafe(`
+            UPDATE "CarpenterSiteAssignment"
+            SET "carpenterName" = $1,
+                "carpenterPhone" = $2,
+                "carpentersHistory" = $3::jsonb,
+                "updatedAt" = NOW()
+            WHERE id = $4
+            RETURNING *
+        `, newCarpenterName.trim(), (newCarpenterPhone || '').trim(), JSON.stringify(history), id);
+
+        res.json({
+            message: `Carpenter successfully changed to ${newCarpenterName}`,
+            assignment: updated[0]
+        });
+    } catch (error) {
+        console.error('Failed to change carpenter:', error);
+        res.status(500).json({ message: 'Failed to change carpenter', error: error.message });
     }
 };
 
@@ -439,6 +528,7 @@ const addDailyWorkLog = async (req, res) => {
         const parsedProg = Math.min(100, Math.max(0, parseInt(progressPercentage, 10) || existing[0].progressPercentage));
         const numCarpenters = parseInt(carpentersCount, 10) || 1;
         const numHours = parseFloat(hoursWorked) || 8;
+        const activeCarpenter = req.body.carpenterNames || existing[0].carpenterName || '';
 
         // Process uploaded work photos
         const files = req.files || (req.file ? [req.file] : []);
@@ -448,11 +538,11 @@ const addDailyWorkLog = async (req, res) => {
             INSERT INTO "CarpenterDailyWorkLog" (
                 "assignmentId", "logDate", "workDoneText", "progressPercentage",
                 "carpentersCount", "hoursWorked", "blockersOrIssues", "photoUrls",
-                "loggedById", "loggedByName", "createdAt"
+                "carpenterNames", "loggedById", "loggedByName", "createdAt"
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, NOW())
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, NOW())
             RETURNING *
-        `, assignmentId, parsedDate, workDoneText.trim(), parsedProg, numCarpenters, numHours, blockersOrIssues || '', JSON.stringify(photoUrls), req.user.id, req.user.name);
+        `, assignmentId, parsedDate, workDoneText.trim(), parsedProg, numCarpenters, numHours, blockersOrIssues || '', JSON.stringify(photoUrls), activeCarpenter, req.user.id, req.user.name);
 
         // Update overall assignment progress and status
         const isCompleted = markCompleted === true || markCompleted === 'true' || parsedProg >= 100;
@@ -544,6 +634,133 @@ const deleteDailyWorkLog = async (req, res) => {
     } catch (error) {
         console.error('Failed to delete daily work log:', error);
         res.status(500).json({ message: 'Failed to delete work log', error: error.message });
+    }
+};
+
+// @desc    Update an existing daily work log
+// @route   PUT /api/carpenter-management/daily-logs/:logId
+// @access  Private (Vendor Management, Admin, Chief Executive Operator)
+const updateDailyWorkLog = async (req, res) => {
+    if (!isAuthorized(req.user)) {
+        return res.status(403).json({ message: 'Not authorized' });
+    }
+    await ensureTables();
+    try {
+        const logId = parseInt(req.params.logId, 10);
+        const existingLog = await prisma.$queryRawUnsafe(`SELECT * FROM "CarpenterDailyWorkLog" WHERE id = $1`, logId);
+        if (!existingLog || existingLog.length === 0) {
+            return res.status(404).json({ message: 'Log not found' });
+        }
+
+        const curLog = existingLog[0];
+        const assignmentId = curLog.assignmentId;
+
+        const {
+            logDate,
+            workDoneText,
+            progressPercentage,
+            carpentersCount,
+            hoursWorked,
+            blockersOrIssues,
+            carpenterNames,
+            markCompleted
+        } = req.body;
+
+        const parsedDate = logDate ? new Date(logDate) : curLog.logDate;
+        const finalWorkDone = workDoneText !== undefined ? workDoneText.trim() : curLog.workDoneText;
+        if (!finalWorkDone) {
+            return res.status(400).json({ message: 'Description of work done is required' });
+        }
+        const parsedProg = progressPercentage !== undefined
+            ? Math.min(100, Math.max(0, parseInt(progressPercentage, 10) || 0))
+            : curLog.progressPercentage;
+        const numCarpenters = carpentersCount !== undefined ? (parseInt(carpentersCount, 10) || 1) : (curLog.carpentersCount || 1);
+        const numHours = hoursWorked !== undefined ? (parseFloat(hoursWorked) || 8) : (curLog.hoursWorked || 8);
+        const finalBlockers = blockersOrIssues !== undefined ? blockersOrIssues : (curLog.blockersOrIssues || '');
+        const finalCarpenterNames = carpenterNames !== undefined ? carpenterNames : (curLog.carpenterNames || '');
+
+        let updatedPhotos = curLog.photoUrls || [];
+        if (typeof updatedPhotos === 'string') {
+            try { updatedPhotos = JSON.parse(updatedPhotos); } catch { updatedPhotos = []; }
+        }
+        if (req.body.existingPhotos) {
+            try {
+                updatedPhotos = JSON.parse(req.body.existingPhotos);
+            } catch {
+                if (Array.isArray(req.body.existingPhotos)) updatedPhotos = req.body.existingPhotos;
+            }
+        }
+        const files = req.files || (req.file ? [req.file] : []);
+        if (files.length > 0) {
+            const newUrls = files.map(f => `/uploads/${f.filename}`);
+            updatedPhotos = [...updatedPhotos, ...newUrls];
+        }
+
+        const updated = await prisma.$queryRawUnsafe(`
+            UPDATE "CarpenterDailyWorkLog"
+            SET "logDate" = $1,
+                "workDoneText" = $2,
+                "progressPercentage" = $3,
+                "carpentersCount" = $4,
+                "hoursWorked" = $5,
+                "blockersOrIssues" = $6,
+                "carpenterNames" = $7,
+                "photoUrls" = $8::jsonb
+            WHERE id = $9
+            RETURNING *
+        `, parsedDate, finalWorkDone, parsedProg, numCarpenters, numHours, finalBlockers, finalCarpenterNames, JSON.stringify(updatedPhotos), logId);
+
+        // Recalculate highest or most recent progress on assignment
+        const latestLogs = await prisma.$queryRawUnsafe(`
+            SELECT "progressPercentage" FROM "CarpenterDailyWorkLog"
+            WHERE "assignmentId" = $1
+            ORDER BY "logDate" DESC, id DESC
+            LIMIT 1
+        `, assignmentId);
+        const newOverallProg = latestLogs && latestLogs.length > 0 ? latestLogs[0].progressPercentage : parsedProg;
+        const isCompleted = markCompleted === true || markCompleted === 'true' || newOverallProg >= 100;
+        const newStatus = isCompleted ? 'COMPLETED' : 'IN_PROGRESS';
+
+        await prisma.$queryRawUnsafe(`
+            UPDATE "CarpenterSiteAssignment"
+            SET "progressPercentage" = $1,
+                "status" = $2,
+                "updatedAt" = NOW()
+            WHERE id = $3
+        `, newOverallProg, newStatus, assignmentId);
+
+        // Auto-sync with Carpenter Hub record if linked
+        const assignRow = await prisma.$queryRawUnsafe(`SELECT "carpenterRecordId" FROM "CarpenterSiteAssignment" WHERE id = $1`, assignmentId);
+        if (assignRow && assignRow[0]?.carpenterRecordId) {
+            const hubRecordId = assignRow[0].carpenterRecordId;
+            let hubStatus = 'On process-90%';
+            if (isCompleted || newOverallProg >= 100) hubStatus = 'Completed';
+            else if (newOverallProg >= 80) hubStatus = 'On process-90%';
+            else if (newOverallProg >= 40) hubStatus = 'On process-50%';
+            else if (newOverallProg > 0) hubStatus = 'Pending';
+
+            try {
+                await prisma.carpenterRecord.update({
+                    where: { id: parseInt(hubRecordId, 10) },
+                    data: {
+                        status: hubStatus,
+                        remarks: `Work updated (${newOverallProg}%): ${finalWorkDone.substring(0, 150)}`
+                    }
+                });
+            } catch (hErr) {
+                console.warn('Auto-sync update to CarpenterRecord failed:', hErr.message);
+            }
+        }
+
+        res.json({
+            message: 'Daily work log updated successfully',
+            log: updated[0],
+            newProgress: newOverallProg,
+            status: newStatus
+        });
+    } catch (error) {
+        console.error('Failed to update daily work log:', error);
+        res.status(500).json({ message: 'Failed to update daily work log', error: error.message });
     }
 };
 
@@ -845,8 +1062,10 @@ module.exports = {
     getAssignmentById,
     createAssignment,
     updateAssignment,
+    changeCarpenter,
     deleteAssignment,
     addDailyWorkLog,
+    updateDailyWorkLog,
     deleteDailyWorkLog,
     getStats,
     importProjectDetails,

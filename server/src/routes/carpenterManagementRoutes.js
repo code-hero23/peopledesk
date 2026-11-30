@@ -5,8 +5,10 @@ const {
     getAssignmentById,
     createAssignment,
     updateAssignment,
+    changeCarpenter,
     deleteAssignment,
     addDailyWorkLog,
+    updateDailyWorkLog,
     deleteDailyWorkLog,
     getStats,
     importProjectDetails,
@@ -34,7 +36,10 @@ router.route('/assignments/:id')
     .put(updateAssignment)
     .delete(deleteAssignment);
 
+router.post('/assignments/:id/change-carpenter', changeCarpenter);
 router.post('/assignments/:id/daily-logs', upload.array('photos', 20), addDailyWorkLog);
-router.delete('/daily-logs/:logId', deleteDailyWorkLog);
+router.route('/daily-logs/:logId')
+    .put(upload.array('photos', 20), updateDailyWorkLog)
+    .delete(deleteDailyWorkLog);
 
 module.exports = router;

@@ -37,7 +37,10 @@ import {
     UploadCloud,
     FolderSync,
     Check,
-    Sparkles
+    Sparkles,
+    Users,
+    ArrowRightLeft,
+    History
 } from 'lucide-react';
 import {
     getCarpenterRecords,
@@ -94,17 +97,14 @@ const CarpenterManagement = () => {
     const [editingAssignment, setEditingAssignment] = useState(null);
     const [isSubmittingAssign, setIsSubmittingAssign] = useState(false);
     const [assignForm, setAssignForm] = useState({
-        clientProjectName: '',
+        clientName: '',
         aeName: '',
         siteAddress: '',
         carpenterName: '',
         carpenterPhone: '',
         startDate: new Date().toISOString().split('T')[0],
-        targetDate: '',
-        scopeOfWork: '',
         initialProgress: 0,
         status: 'IN_PROGRESS',
-        remarks: '',
         carpenterRecordId: null,
         workOrderValue: ''
     });
@@ -116,6 +116,7 @@ const CarpenterManagement = () => {
     // Daily Work Log Modal
     const [showDailyLogModal, setShowDailyLogModal] = useState(false);
     const [targetAssignmentForLog, setTargetAssignmentForLog] = useState(null);
+    const [editingDailyLog, setEditingDailyLog] = useState(null);
     const [isSubmittingLog, setIsSubmittingLog] = useState(false);
     const [dailyLogForm, setDailyLogForm] = useState({
         logDate: new Date().toISOString().split('T')[0],
@@ -124,11 +125,22 @@ const CarpenterManagement = () => {
         carpentersCount: 1,
         hoursWorked: 8,
         blockersOrIssues: '',
+        carpenterNames: '',
         markCompleted: false
     });
     const [selectedPhotoFiles, setSelectedPhotoFiles] = useState([]);
     const [previewUrls, setPreviewUrls] = useState([]);
     const fileInputRef = useRef(null);
+
+    // Change Carpenter Modal (Transitions & Planning)
+    const [showChangeCarpenterModal, setShowChangeCarpenterModal] = useState(false);
+    const [isSubmittingCarpenterChange, setIsSubmittingCarpenterChange] = useState(false);
+    const [changeCarpenterForm, setChangeCarpenterForm] = useState({
+        newCarpenterName: '',
+        newCarpenterPhone: '',
+        handoverDate: new Date().toISOString().split('T')[0],
+        handoverReason: ''
+    });
 
     // View Details Modal
     const [showDetailsModal, setShowDetailsModal] = useState(false);
@@ -318,37 +330,31 @@ const CarpenterManagement = () => {
         setIsCustomAssignAE(false);
         if (assignment) {
             setEditingAssignment(assignment);
-            const name = assignment.siteName || assignment.clientName || '';
+            const name = assignment.clientName || assignment.siteName || '';
             const hubRec = findLinkedHubRecord(assignment);
             setAssignForm({
-                clientProjectName: name,
+                clientName: name,
                 aeName: assignment.aeName || '',
                 siteAddress: assignment.siteAddress || '',
                 carpenterName: assignment.carpenterName || '',
-                carpenterPhone: assignment.carpenterPhone || '',
+                carpenterPhone: (assignment.carpenterPhone || '').replace(/\D/g, '').slice(0, 10),
                 startDate: assignment.startDate ? assignment.startDate.split('T')[0] : new Date().toISOString().split('T')[0],
-                targetDate: assignment.targetDate ? assignment.targetDate.split('T')[0] : '',
-                scopeOfWork: assignment.scopeOfWork || '',
                 initialProgress: assignment.progressPercentage || 0,
                 status: assignment.status || 'IN_PROGRESS',
-                remarks: assignment.remarks || '',
                 carpenterRecordId: assignment.carpenterRecordId || null,
                 workOrderValue: hubRec ? hubRec.workOrderValue || '' : ''
             });
         } else {
             setEditingAssignment(null);
             setAssignForm({
-                clientProjectName: '',
+                clientName: '',
                 aeName: '',
                 siteAddress: '',
                 carpenterName: '',
                 carpenterPhone: '',
                 startDate: new Date().toISOString().split('T')[0],
-                targetDate: '',
-                scopeOfWork: '',
                 initialProgress: 0,
                 status: 'IN_PROGRESS',
-                remarks: '',
                 carpenterRecordId: null,
                 workOrderValue: ''
             });
@@ -358,27 +364,45 @@ const CarpenterManagement = () => {
 
     const handleAssignSubmit = async (e) => {
         e.preventDefault();
-        const trimmedName = assignForm.clientProjectName.trim();
-        if (!trimmedName || !assignForm.carpenterName.trim()) {
-            toast.error('Client / Project Name and Carpenter Name are required');
+        const trimmedClient = assignForm.clientName.trim();
+        const trimmedAE = assignForm.aeName.trim();
+        const trimmedLocation = assignForm.siteAddress.trim();
+        const trimmedCarpenter = assignForm.carpenterName.trim();
+        const cleanPhone = (assignForm.carpenterPhone || '').trim().replace(/\D/g, '');
+
+        if (!trimmedClient) {
+            toast.error('Client Name is required');
+            return;
+        }
+        if (!trimmedAE) {
+            toast.error('AE Name is required');
+            return;
+        }
+        if (!trimmedLocation) {
+            toast.error('Site Location is required');
+            return;
+        }
+        if (!trimmedCarpenter) {
+            toast.error('Carpenter Name is required');
+            return;
+        }
+        if (!/^\d{10}$/.test(cleanPhone)) {
+            toast.error('Carpenter Phone Number must be exactly 10 digits (e.g. 9876543210)');
             return;
         }
 
         setIsSubmittingAssign(true);
         try {
             const payload = {
-                siteName: trimmedName,
-                clientName: trimmedName,
-                aeName: assignForm.aeName.trim(),
-                siteAddress: assignForm.siteAddress,
-                carpenterName: assignForm.carpenterName.trim(),
-                carpenterPhone: assignForm.carpenterPhone.trim(),
-                startDate: assignForm.startDate,
-                targetDate: assignForm.targetDate || null,
-                scopeOfWork: assignForm.scopeOfWork,
-                initialProgress: assignForm.initialProgress,
-                status: assignForm.status,
-                remarks: assignForm.remarks,
+                siteName: trimmedClient,
+                clientName: trimmedClient,
+                aeName: trimmedAE,
+                siteAddress: trimmedLocation,
+                carpenterName: trimmedCarpenter,
+                carpenterPhone: cleanPhone,
+                startDate: assignForm.startDate || new Date().toISOString().split('T')[0],
+                initialProgress: editingAssignment ? (assignForm.initialProgress || 0) : 0,
+                status: editingAssignment ? (assignForm.status || 'IN_PROGRESS') : 'IN_PROGRESS',
                 carpenterRecordId: assignForm.carpenterRecordId || null,
                 workOrderValue: assignForm.workOrderValue ? parseFloat(assignForm.workOrderValue) : null
             };
@@ -419,20 +443,39 @@ const CarpenterManagement = () => {
         }
     };
 
-    // Daily Work Log Handlers
-    const handleOpenDailyLogModal = (assignment) => {
+    // Daily Work Log Handlers (Create & In-line Edit)
+    const handleOpenDailyLogModal = (assignment, existingLog = null) => {
         setTargetAssignmentForLog(assignment);
-        setDailyLogForm({
-            logDate: new Date().toISOString().split('T')[0],
-            workDoneText: '',
-            progressPercentage: assignment.progressPercentage || 0,
-            carpentersCount: 1,
-            hoursWorked: 8,
-            blockersOrIssues: '',
-            markCompleted: assignment.progressPercentage >= 100
-        });
-        setSelectedPhotoFiles([]);
-        setPreviewUrls([]);
+        if (existingLog) {
+            setEditingDailyLog(existingLog);
+            setDailyLogForm({
+                logDate: existingLog.logDate ? existingLog.logDate.split('T')[0] : new Date().toISOString().split('T')[0],
+                workDoneText: existingLog.workDoneText || '',
+                progressPercentage: existingLog.progressPercentage !== undefined ? existingLog.progressPercentage : (assignment.progressPercentage || 0),
+                carpentersCount: existingLog.carpentersCount || 1,
+                hoursWorked: existingLog.hoursWorked || 8,
+                blockersOrIssues: existingLog.blockersOrIssues || '',
+                carpenterNames: existingLog.carpenterNames || assignment.carpenterName || '',
+                markCompleted: existingLog.progressPercentage >= 100
+            });
+            const photos = Array.isArray(existingLog.photoUrls) ? existingLog.photoUrls : [];
+            setPreviewUrls(photos);
+            setSelectedPhotoFiles([]);
+        } else {
+            setEditingDailyLog(null);
+            setDailyLogForm({
+                logDate: new Date().toISOString().split('T')[0],
+                workDoneText: '',
+                progressPercentage: assignment.progressPercentage || 0,
+                carpentersCount: 1,
+                hoursWorked: 8,
+                blockersOrIssues: '',
+                carpenterNames: assignment.carpenterName || '',
+                markCompleted: assignment.progressPercentage >= 100
+            });
+            setSelectedPhotoFiles([]);
+            setPreviewUrls([]);
+        }
         setShowDailyLogModal(true);
     };
 
@@ -469,36 +512,122 @@ const CarpenterManagement = () => {
             formData.append('carpentersCount', dailyLogForm.carpentersCount);
             formData.append('hoursWorked', dailyLogForm.hoursWorked);
             formData.append('blockersOrIssues', dailyLogForm.blockersOrIssues);
+            formData.append('carpenterNames', dailyLogForm.carpenterNames || targetAssignmentForLog?.carpenterName || '');
             formData.append('markCompleted', dailyLogForm.markCompleted);
 
             selectedPhotoFiles.forEach((file) => {
                 formData.append('photos', file);
             });
 
-            await axios.post(
-                `${baseUrl}/carpenter-management/assignments/${targetAssignmentForLog.id}/daily-logs`,
-                formData,
-                {
-                    headers: {
-                        Authorization: `Bearer ${user?.token}`,
-                        'Content-Type': 'multipart/form-data'
-                    }
-                }
-            );
+            if (editingDailyLog) {
+                const existingPhotos = previewUrls.filter(u => typeof u === 'string' && !u.startsWith('blob:'));
+                formData.append('existingPhotos', JSON.stringify(existingPhotos));
 
-            toast.success(`Today's work logged! Project progress updated to ${dailyLogForm.progressPercentage}%`);
+                await axios.put(
+                    `${baseUrl}/carpenter-management/daily-logs/${editingDailyLog.id}`,
+                    formData,
+                    {
+                        headers: {
+                            Authorization: `Bearer ${user?.token}`,
+                            'Content-Type': 'multipart/form-data'
+                        }
+                    }
+                );
+                toast.success('Daily work log updated successfully!');
+            } else {
+                await axios.post(
+                    `${baseUrl}/carpenter-management/assignments/${targetAssignmentForLog.id}/daily-logs`,
+                    formData,
+                    {
+                        headers: {
+                            Authorization: `Bearer ${user?.token}`,
+                            'Content-Type': 'multipart/form-data'
+                        }
+                    }
+                );
+                toast.success(`Today's work logged! Project progress updated to ${dailyLogForm.progressPercentage}%`);
+            }
+
             setShowDailyLogModal(false);
+            setEditingDailyLog(null);
             fetchSiteAssignments();
             dispatch(getCarpenterRecords());
 
-            if (activeAssignmentDetails?.id === targetAssignmentForLog.id) {
-                openDetailsModal(targetAssignmentForLog.id);
+            const targetId = targetAssignmentForLog?.id || activeAssignmentDetails?.id;
+            if (targetId) {
+                openDetailsModal(targetId);
             }
         } catch (error) {
             console.error('Daily log submit error:', error);
             toast.error(error.response?.data?.message || 'Failed to submit daily work log');
         } finally {
             setIsSubmittingLog(false);
+        }
+    };
+
+    const handleDeleteDailyLog = async (logId) => {
+        if (!window.confirm('Are you sure you want to delete this work log? Project progress will be recalculated.')) {
+            return;
+        }
+        try {
+            await axios.delete(`${baseUrl}/carpenter-management/daily-logs/${logId}`, authHeaders);
+            toast.success('Daily work log deleted');
+            if (activeAssignmentDetails?.id) {
+                openDetailsModal(activeAssignmentDetails.id);
+            }
+            fetchSiteAssignments();
+            dispatch(getCarpenterRecords());
+        } catch (error) {
+            console.error('Delete work log error:', error);
+            toast.error(error.response?.data?.message || 'Failed to delete work log');
+        }
+    };
+
+    // Carpenter Handover & Transition Handlers
+    const handleOpenChangeCarpenterModal = () => {
+        setChangeCarpenterForm({
+            newCarpenterName: '',
+            newCarpenterPhone: '',
+            handoverDate: new Date().toISOString().split('T')[0],
+            handoverReason: ''
+        });
+        setShowChangeCarpenterModal(true);
+    };
+
+    const handleChangeCarpenterSubmit = async (e) => {
+        e.preventDefault();
+        const name = changeCarpenterForm.newCarpenterName.trim();
+        const phone = changeCarpenterForm.newCarpenterPhone.trim().replace(/\D/g, '');
+        if (!name) {
+            toast.error('New Carpenter Name is required');
+            return;
+        }
+        if (!/^\d{10}$/.test(phone)) {
+            toast.error('New Carpenter Phone Number must be exactly 10 digits');
+            return;
+        }
+
+        setIsSubmittingCarpenterChange(true);
+        try {
+            const res = await axios.post(
+                `${baseUrl}/carpenter-management/assignments/${activeAssignmentDetails.id}/change-carpenter`,
+                {
+                    newCarpenterName: name,
+                    newCarpenterPhone: phone,
+                    handoverDate: changeCarpenterForm.handoverDate,
+                    handoverReason: changeCarpenterForm.handoverReason.trim() || 'Site carpenter handover'
+                },
+                authHeaders
+            );
+            toast.success(res.data?.message || 'Carpenter changed successfully!');
+            setShowChangeCarpenterModal(false);
+            openDetailsModal(activeAssignmentDetails.id);
+            fetchSiteAssignments();
+        } catch (error) {
+            console.error('Change carpenter error:', error);
+            toast.error(error.response?.data?.message || 'Failed to change carpenter');
+        } finally {
+            setIsSubmittingCarpenterChange(false);
         }
     };
 
@@ -1239,55 +1368,57 @@ const CarpenterManagement = () => {
                                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider text-[10px] font-black select-none">
                                     <tr>
                                         <th className="py-3.5 px-4 w-12 text-center">#</th>
-                                        <th className="py-3.5 px-4 min-w-[220px]">Client / Project Name</th>
-                                        <th className="py-3.5 px-4 min-w-[180px]">Assigned Carpenter</th>
-                                        <th className="py-3.5 px-4 min-w-[140px]">Dates</th>
-                                        <th className="py-3.5 px-4 min-w-[170px]">Work Progress</th>
-                                        <th className="py-3.5 px-4 min-w-[240px]">Latest Work Done</th>
+                                        <th className="py-3.5 px-4 min-w-[220px]">Client & Site Location</th>
+                                        <th className="py-3.5 px-4 min-w-[190px]">Assigned Carpenter</th>
+                                        <th className="py-3.5 px-4 min-w-[160px]">Work Progress</th>
                                         {canViewHubFinancials && (
                                             <th className="py-3.5 px-4 min-w-[190px]">Hub Financials</th>
                                         )}
-                                        <th className="py-3.5 px-4 w-28">Status</th>
-                                        <th className="py-3.5 px-4 min-w-[200px] text-right">Actions</th>
+                                        <th className="py-3.5 px-4 w-28 text-center">Status</th>
+                                        <th className="py-3.5 px-4 min-w-[180px] text-right">Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100">
                                     {assignments.map((item, index) => {
-                                        const projectName = item.siteName || item.clientName || 'Untitled Project';
+                                        const projectName = item.clientName || item.siteName || 'Untitled Project';
                                         const progress = item.progressPercentage || 0;
                                         const progressColor = getProgressColor(progress);
+                                        const historyList = Array.isArray(item.carpentersHistory) ? item.carpentersHistory : [];
+                                        const pastCount = historyList.filter(h => h.endDate || h.status === 'RELIEVED' || h.status === 'INACTIVE').length;
 
                                         return (
-                                            <tr key={item.id} className="hover:bg-slate-50/70 transition-colors group">
+                                            <tr
+                                                key={item.id}
+                                                onClick={() => openDetailsModal(item.id)}
+                                                className="hover:bg-amber-50/50 transition-colors group cursor-pointer"
+                                                title="Click anywhere on row to view project timeline, carpenter history & work logs"
+                                            >
                                                 <td className="py-3.5 px-4 text-center text-slate-400 font-mono font-bold">
                                                     {index + 1}
                                                 </td>
 
                                                 <td className="py-3.5 px-4">
-                                                    <div className="font-black text-slate-900 text-xs tracking-tight">
+                                                    <div className="font-black text-slate-900 text-xs tracking-tight group-hover:text-amber-700 transition-colors">
                                                         {projectName}
                                                     </div>
-                                                    {item.aeName && (
-                                                        <div className="inline-flex items-center gap-1 mt-0.5 text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/80">
-                                                            <span>AE: {item.aeName}</span>
-                                                        </div>
-                                                    )}
+                                                    <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                                        {item.aeName && (
+                                                            <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/80">
+                                                                <span>AE: {item.aeName}</span>
+                                                            </span>
+                                                        )}
+                                                    </div>
                                                     {item.siteAddress && (
-                                                        <div className="flex items-center gap-1 text-[11px] text-slate-400 mt-0.5 truncate max-w-xs">
-                                                            <MapPin size={11} className="flex-shrink-0 text-slate-400" />
+                                                        <div className="flex items-center gap-1 text-[11px] text-slate-500 mt-1 truncate max-w-xs">
+                                                            <MapPin size={11} className="flex-shrink-0 text-amber-600" />
                                                             <span className="truncate">{item.siteAddress}</span>
-                                                        </div>
-                                                    )}
-                                                    {item.scopeOfWork && (
-                                                        <div className="text-[10px] text-slate-500 italic mt-0.5 line-clamp-1 max-w-xs">
-                                                            Scope: {item.scopeOfWork}
                                                         </div>
                                                     )}
                                                 </td>
 
                                                 <td className="py-3.5 px-4">
-                                                    <div className="flex items-center gap-2">
-                                                        <div className="w-7 h-7 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center font-bold flex-shrink-0">
+                                                    <div className="flex items-start gap-2">
+                                                        <div className="w-7 h-7 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center font-bold flex-shrink-0 mt-0.5">
                                                             <HardHat size={14} />
                                                         </div>
                                                         <div>
@@ -1295,6 +1426,7 @@ const CarpenterManagement = () => {
                                                             {item.carpenterPhone ? (
                                                                 <a
                                                                     href={`tel:${item.carpenterPhone}`}
+                                                                    onClick={(e) => e.stopPropagation()}
                                                                     className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:text-blue-800 mt-0.5"
                                                                     title="Call Carpenter"
                                                                 >
@@ -1302,23 +1434,21 @@ const CarpenterManagement = () => {
                                                                     <span>{item.carpenterPhone}</span>
                                                                 </a>
                                                             ) : (
-                                                                <span className="text-[10px] text-slate-400 italic">No phone added</span>
+                                                                <span className="text-[10px] text-slate-400 italic block">No phone added</span>
+                                                            )}
+                                                            {pastCount > 0 && (
+                                                                <div className="mt-1">
+                                                                    <span
+                                                                        className="inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200"
+                                                                        title={`${pastCount} previous carpenter(s) worked on this site`}
+                                                                    >
+                                                                        <History size={10} />
+                                                                        <span>+{pastCount} past carpenter{pastCount > 1 ? 's' : ''}</span>
+                                                                    </span>
+                                                                </div>
                                                             )}
                                                         </div>
                                                     </div>
-                                                </td>
-
-                                                <td className="py-3.5 px-4 text-[11px]">
-                                                    <div className="text-slate-700 font-medium">
-                                                        <span className="text-slate-400 text-[10px] font-bold uppercase block">Start:</span>
-                                                        {item.startDate ? new Date(item.startDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}
-                                                    </div>
-                                                    {item.targetDate && (
-                                                        <div className="text-slate-500 mt-1">
-                                                            <span className="text-slate-400 text-[10px] font-bold uppercase block">Target:</span>
-                                                            {new Date(item.targetDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
-                                                        </div>
-                                                    )}
                                                 </td>
 
                                                 <td className="py-3.5 px-4">
@@ -1338,25 +1468,8 @@ const CarpenterManagement = () => {
                                                     </div>
                                                 </td>
 
-                                                <td className="py-3.5 px-4">
-                                                    {item.latestWorkDone ? (
-                                                        <div className="space-y-0.5">
-                                                            <p className="text-slate-700 text-xs font-medium line-clamp-2 italic">
-                                                                "{item.latestWorkDone}"
-                                                            </p>
-                                                            {item.latestLogDate && (
-                                                                <span className="text-[10px] text-slate-400 block font-semibold">
-                                                                    Logged: {new Date(item.latestLogDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
-                                                                </span>
-                                                            )}
-                                                        </div>
-                                                    ) : (
-                                                        <span className="text-slate-400 italic text-[11px]">No logs added yet</span>
-                                                    )}
-                                                </td>
-
                                                 {canViewHubFinancials && (
-                                                    <td className="py-3.5 px-4">
+                                                    <td className="py-3.5 px-4" onClick={(e) => e.stopPropagation()}>
                                                         {(() => {
                                                             const hubRec = findLinkedHubRecord(item);
                                                             if (hubRec) {
@@ -1369,7 +1482,8 @@ const CarpenterManagement = () => {
                                                                             </span>
                                                                             <button
                                                                                 type="button"
-                                                                                onClick={() => {
+                                                                                onClick={(e) => {
+                                                                                    e.stopPropagation();
                                                                                     setActiveTab('CARPENTER_HUB');
                                                                                     setHubSearchTerm(hubRec.clientName || hubRec.siteName || '');
                                                                                 }}
@@ -1392,7 +1506,8 @@ const CarpenterManagement = () => {
                                                             return (
                                                                 <button
                                                                     type="button"
-                                                                    onClick={() => {
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
                                                                         setEditingHubRecord(null);
                                                                         setIsCustomHubAE(false);
                                                                         setHubFormData({
@@ -1420,7 +1535,7 @@ const CarpenterManagement = () => {
                                                     </td>
                                                 )}
 
-                                                <td className="py-3.5 px-4">
+                                                <td className="py-3.5 px-4 text-center">
                                                     {renderStatusBadge(item.status)}
                                                 </td>
 
@@ -1428,18 +1543,11 @@ const CarpenterManagement = () => {
                                                     <div className="flex items-center justify-end gap-1.5">
                                                         <button
                                                             type="button"
-                                                            onClick={() => openDetailsModal(item.id)}
-                                                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition-colors"
-                                                            title="View Details & Day-by-Day Timeline"
-                                                        >
-                                                            <Eye size={13} className="text-slate-500" />
-                                                            <span>View Details</span>
-                                                        </button>
-
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => handleOpenDailyLogModal(item)}
-                                                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold transition-colors shadow-sm"
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                handleOpenDailyLogModal(item);
+                                                            }}
+                                                            className="inline-flex items-center gap-1 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold transition-colors shadow-sm"
                                                             title="Note Daily Work Done"
                                                         >
                                                             <Plus size={13} />
@@ -1450,17 +1558,23 @@ const CarpenterManagement = () => {
                                                             <>
                                                                 <button
                                                                     type="button"
-                                                                    onClick={() => handleOpenAssignModal(item)}
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        handleOpenAssignModal(item);
+                                                                    }}
                                                                     className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                                                                    title="Edit Project"
+                                                                    title="Edit Site Project"
                                                                 >
                                                                     <Edit3 size={14} />
                                                                 </button>
                                                                 <button
                                                                     type="button"
-                                                                    onClick={() => handleDeleteAssignment(item.id, projectName)}
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        handleDeleteAssignment(item.id, projectName);
+                                                                    }}
                                                                     className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                                                                    title="Delete Project"
+                                                                    title="Delete Site Project"
                                                                 >
                                                                     <Trash2 size={14} />
                                                                 </button>
@@ -1879,12 +1993,11 @@ const CarpenterManagement = () => {
                                                         if (chosen) {
                                                             setAssignForm({
                                                                 ...assignForm,
-                                                                clientProjectName: chosen.clientName || chosen.siteName || '',
+                                                                clientName: chosen.clientName || chosen.siteName || '',
                                                                 siteAddress: chosen.siteName || assignForm.siteAddress || '',
                                                                 aeName: chosen.aeName || assignForm.aeName || '',
                                                                 carpenterName: chosen.carpenterName || assignForm.carpenterName || '',
-                                                                carpenterRecordId: chosen.id,
-                                                                remarks: assignForm.remarks || `Linked to Carpenter Hub record #${chosen.id}`
+                                                                carpenterRecordId: chosen.id
                                                             });
                                                         }
                                                     }}
@@ -1920,11 +2033,10 @@ const CarpenterManagement = () => {
                                                             );
                                                             setAssignForm({
                                                                 ...assignForm,
-                                                                clientProjectName: name,
+                                                                clientName: name,
                                                                 siteAddress: chosen.location || chosen.name || assignForm.siteAddress || '',
                                                                 aeName: chosen.manager?.name || assignForm.aeName || '',
-                                                                carpenterRecordId: matchedHub ? matchedHub.id : assignForm.carpenterRecordId,
-                                                                remarks: assignForm.remarks || `Linked to System Project #${chosen.id} (Val: ₹${chosen.projectValue || 0})`
+                                                                carpenterRecordId: matchedHub ? matchedHub.id : assignForm.carpenterRecordId
                                                             });
                                                         }
                                                     }}
@@ -1942,81 +2054,86 @@ const CarpenterManagement = () => {
                                         )}
                                     </div>
                                 )}
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                                    <div>
-                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">
-                                            Client / Project Name *
-                                        </label>
-                                        <input
-                                            type="text"
-                                            required
-                                            value={assignForm.clientProjectName}
-                                            onChange={(e) => setAssignForm({ ...assignForm, clientProjectName: e.target.value })}
-                                            placeholder="e.g. Mr. Rajesh Sharma - Villa 402"
-                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
-                                        />
-                                        <span className="text-[10px] text-slate-400 mt-0.5 block">Client & project name saved identically</span>
-                                    </div>
 
-                                    <div>
-                                        <div className="flex items-center justify-between mb-1">
-                                            <label className="text-[11px] font-black uppercase text-slate-500">
-                                                AE Name
-                                            </label>
-                                            <button
-                                                type="button"
-                                                onClick={() => setIsCustomAssignAE(!isCustomAssignAE)}
-                                                className="text-[10px] font-bold text-amber-600 hover:text-amber-700 underline"
-                                            >
-                                                {isCustomAssignAE ? '← Dropdown' : '+ Custom AE'}
-                                            </button>
-                                        </div>
-                                        {isCustomAssignAE ? (
-                                            <input
-                                                type="text"
-                                                autoFocus
-                                                value={assignForm.aeName}
-                                                onChange={(e) => setAssignForm({ ...assignForm, aeName: e.target.value })}
-                                                placeholder="Type AE name..."
-                                                className="w-full px-3.5 py-2.5 bg-white border border-amber-300 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-amber-500 outline-none"
-                                            />
-                                        ) : (
-                                            <select
-                                                value={assignForm.aeName}
-                                                onChange={(e) => {
-                                                    if (e.target.value === '__CUSTOM__') {
-                                                        setIsCustomAssignAE(true);
-                                                        setAssignForm({ ...assignForm, aeName: '' });
-                                                    } else {
-                                                        setAssignForm({ ...assignForm, aeName: e.target.value });
-                                                    }
-                                                }}
-                                                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
-                                            >
-                                                <option value="">-- Select AE Name --</option>
-                                                {modalAssignAEOptions.map((ae) => (
-                                                    <option key={ae} value={ae}>{ae}</option>
-                                                ))}
-                                                <option value="__CUSTOM__">+ Type Custom AE...</option>
-                                            </select>
-                                        )}
-                                    </div>
+                                <div>
+                                    <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
+                                        Client Name *
+                                    </label>
+                                    <input
+                                        type="text"
+                                        required
+                                        value={assignForm.clientName}
+                                        onChange={(e) => setAssignForm({ ...assignForm, clientName: e.target.value })}
+                                        placeholder="e.g. Mr. Rajesh Sharma"
+                                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
+                                    />
                                 </div>
 
                                 <div>
-                                    <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Site Address / Location</label>
+                                    <div className="flex items-center justify-between mb-1">
+                                        <label className="text-[11px] font-black uppercase text-slate-600">
+                                            AE Name *
+                                        </label>
+                                        <button
+                                            type="button"
+                                            onClick={() => setIsCustomAssignAE(!isCustomAssignAE)}
+                                            className="text-[10px] font-bold text-amber-600 hover:text-amber-700 underline"
+                                        >
+                                            {isCustomAssignAE ? '← Dropdown' : '+ Custom AE'}
+                                        </button>
+                                    </div>
+                                    {isCustomAssignAE ? (
+                                        <input
+                                            type="text"
+                                            required
+                                            autoFocus
+                                            value={assignForm.aeName}
+                                            onChange={(e) => setAssignForm({ ...assignForm, aeName: e.target.value })}
+                                            placeholder="Type AE name..."
+                                            className="w-full px-3.5 py-2.5 bg-white border border-amber-300 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-amber-500 outline-none"
+                                        />
+                                    ) : (
+                                        <select
+                                            required
+                                            value={assignForm.aeName}
+                                            onChange={(e) => {
+                                                if (e.target.value === '__CUSTOM__') {
+                                                    setIsCustomAssignAE(true);
+                                                    setAssignForm({ ...assignForm, aeName: '' });
+                                                } else {
+                                                    setAssignForm({ ...assignForm, aeName: e.target.value });
+                                                }
+                                            }}
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
+                                        >
+                                            <option value="">-- Select AE Name * --</option>
+                                            {modalAssignAEOptions.map((ae) => (
+                                                <option key={ae} value={ae}>{ae}</option>
+                                            ))}
+                                            <option value="__CUSTOM__">+ Type Custom AE...</option>
+                                        </select>
+                                    )}
+                                </div>
+
+                                <div>
+                                    <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
+                                        Site Location *
+                                    </label>
                                     <input
                                         type="text"
+                                        required
                                         value={assignForm.siteAddress}
                                         onChange={(e) => setAssignForm({ ...assignForm, siteAddress: e.target.value })}
-                                        placeholder="e.g. Flat 402, Tower B, Whitefield Main Road, Bangalore"
+                                        placeholder="e.g. Flat 402, Whitefield Main Road, Bangalore"
                                         className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
                                     />
                                 </div>
 
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                                     <div>
-                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Carpenter Name *</label>
+                                        <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
+                                            Carpenter Name *
+                                        </label>
                                         <input
                                             type="text"
                                             required
@@ -2027,75 +2144,41 @@ const CarpenterManagement = () => {
                                         />
                                     </div>
                                     <div>
-                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Carpenter Phone Number</label>
+                                        <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
+                                            Carpenter Number (10 digit number) *
+                                        </label>
                                         <input
                                             type="tel"
-                                            value={assignForm.carpenterPhone}
-                                            onChange={(e) => setAssignForm({ ...assignForm, carpenterPhone: e.target.value })}
-                                            placeholder="e.g. 9876543210"
-                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
-                                        />
-                                    </div>
-                                </div>
-
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                                    <div>
-                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Work Start Date *</label>
-                                        <input
-                                            type="date"
                                             required
-                                            value={assignForm.startDate}
-                                            onChange={(e) => setAssignForm({ ...assignForm, startDate: e.target.value })}
-                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none"
+                                            maxLength={10}
+                                            value={assignForm.carpenterPhone}
+                                            onChange={(e) => {
+                                                const digits = e.target.value.replace(/\D/g, '').slice(0, 10);
+                                                setAssignForm({ ...assignForm, carpenterPhone: digits });
+                                            }}
+                                            placeholder="e.g. 9876543210"
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
                                         />
-                                    </div>
-                                    <div>
-                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Target Completion Date</label>
-                                        <input
-                                            type="date"
-                                            value={assignForm.targetDate}
-                                            onChange={(e) => setAssignForm({ ...assignForm, targetDate: e.target.value })}
-                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none"
-                                        />
+                                        <span className="text-[10px] text-slate-400 mt-0.5 block">
+                                            {assignForm.carpenterPhone.length}/10 digits
+                                            {assignForm.carpenterPhone.length === 10 ? ' ✓' : ''}
+                                        </span>
                                     </div>
                                 </div>
 
                                 <div>
-                                    <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Scope of Work</label>
-                                    <textarea
-                                        rows={2}
-                                        value={assignForm.scopeOfWork}
-                                        onChange={(e) => setAssignForm({ ...assignForm, scopeOfWork: e.target.value })}
-                                        placeholder="e.g. Modular kitchen carcass installation and wardrobe framework"
-                                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none resize-none"
+                                    <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
+                                        Work Start Date
+                                    </label>
+                                    <input
+                                        type="date"
+                                        value={assignForm.startDate}
+                                        onChange={(e) => setAssignForm({ ...assignForm, startDate: e.target.value })}
+                                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none focus:bg-white focus:ring-2 focus:ring-amber-500"
                                     />
-                                </div>
-
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                                    <div>
-                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Status</label>
-                                        <select
-                                            value={assignForm.status}
-                                            onChange={(e) => setAssignForm({ ...assignForm, status: e.target.value })}
-                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none"
-                                        >
-                                            <option value="IN_PROGRESS">In Progress</option>
-                                            <option value="ASSIGNED">Assigned</option>
-                                            <option value="COMPLETED">Completed</option>
-                                            <option value="ON_HOLD">On Hold</option>
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Initial Progress (%)</label>
-                                        <input
-                                            type="number"
-                                            min="0"
-                                            max="100"
-                                            value={assignForm.initialProgress}
-                                            onChange={(e) => setAssignForm({ ...assignForm, initialProgress: e.target.value })}
-                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold outline-none"
-                                        />
-                                    </div>
+                                    <span className="text-[10px] text-slate-400 mt-0.5 block">
+                                        Initial status will be set to In Progress (0% completed)
+                                    </span>
                                 </div>
 
                                 {canViewHubFinancials && (
@@ -2115,21 +2198,10 @@ const CarpenterManagement = () => {
                                             className="w-full px-3.5 py-2.5 bg-white border border-amber-200 rounded-xl text-xs font-mono font-bold text-slate-800 outline-none focus:ring-2 focus:ring-amber-500"
                                         />
                                         <p className="text-[10px] text-slate-500">
-                                            Adding a site here registers the site. Once work is updated, Carpenter Hub automatically tracks progress, advances, and remaining balance.
+                                            Once work is logged, Carpenter Hub automatically tracks progress, advances, and remaining balance.
                                         </p>
                                     </div>
                                 )}
-
-                                <div>
-                                    <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Remarks / Special Instructions</label>
-                                    <input
-                                        type="text"
-                                        value={assignForm.remarks}
-                                        onChange={(e) => setAssignForm({ ...assignForm, remarks: e.target.value })}
-                                        placeholder="e.g. Tools delivered, client keys handed over"
-                                        className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white outline-none"
-                                    />
-                                </div>
 
                                 <div className="pt-4 flex items-center justify-end gap-2 border-t border-slate-100">
                                     <button
@@ -2168,18 +2240,23 @@ const CarpenterManagement = () => {
                             <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-amber-50 to-orange-50">
                                 <div>
                                     <div className="flex items-center gap-2">
-                                        <h3 className="font-black text-slate-800 text-base">Note Daily Work Done</h3>
+                                        <h3 className="font-black text-slate-800 text-base">
+                                            {editingDailyLog ? 'Edit Daily Work Log' : 'Note Daily Work Done'}
+                                        </h3>
                                         <span className="text-[10px] font-black uppercase px-2 py-0.5 bg-amber-600 text-white rounded-full">
-                                            Daily Update
+                                            {editingDailyLog ? 'Editing Entry' : 'Daily Update'}
                                         </span>
                                     </div>
                                     <p className="text-xs text-slate-500 font-medium mt-0.5">
-                                        {targetAssignmentForLog.siteName || targetAssignmentForLog.clientName} • Carpenter: <strong>{targetAssignmentForLog.carpenterName}</strong>
+                                        {targetAssignmentForLog.clientName || targetAssignmentForLog.siteName} • Carpenter: <strong>{targetAssignmentForLog.carpenterName}</strong>
                                     </p>
                                 </div>
                                 <button
                                     type="button"
-                                    onClick={() => setShowDailyLogModal(false)}
+                                    onClick={() => {
+                                        setShowDailyLogModal(false);
+                                        setEditingDailyLog(null);
+                                    }}
                                     className="p-2 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-white/80 transition-colors"
                                 >
                                     <X size={18} />
@@ -2187,15 +2264,27 @@ const CarpenterManagement = () => {
                             </div>
 
                             <form onSubmit={handleDailyLogSubmit} className="p-6 space-y-4">
-                                <div>
-                                    <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Date of Work *</label>
-                                    <input
-                                        type="date"
-                                        required
-                                        value={dailyLogForm.logDate}
-                                        onChange={(e) => setDailyLogForm({ ...dailyLogForm, logDate: e.target.value })}
-                                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none"
-                                    />
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                                    <div>
+                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Date of Work *</label>
+                                        <input
+                                            type="date"
+                                            required
+                                            value={dailyLogForm.logDate}
+                                            onChange={(e) => setDailyLogForm({ ...dailyLogForm, logDate: e.target.value })}
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Carpenter(s) on Duty</label>
+                                        <input
+                                            type="text"
+                                            value={dailyLogForm.carpenterNames}
+                                            onChange={(e) => setDailyLogForm({ ...dailyLogForm, carpenterNames: e.target.value })}
+                                            placeholder={targetAssignmentForLog.carpenterName || 'e.g. Ramesh Kumar'}
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
+                                        />
+                                    </div>
                                 </div>
 
                                 <div>
@@ -2286,7 +2375,7 @@ const CarpenterManagement = () => {
                                             Attach Work Photos
                                         </label>
                                         <span className="text-[10px] font-bold text-amber-600">
-                                            {selectedPhotoFiles.length > 0 ? `${selectedPhotoFiles.length} photo(s) selected` : 'Max 20 photos'}
+                                            {selectedPhotoFiles.length > 0 ? `${selectedPhotoFiles.length} new photo(s) selected` : 'Max 20 photos'}
                                         </span>
                                     </div>
 
@@ -2304,7 +2393,7 @@ const CarpenterManagement = () => {
                                         />
                                         <Camera className="mx-auto text-amber-600 mb-1.5" size={24} />
                                         <p className="text-xs font-bold text-slate-800">
-                                            {selectedPhotoFiles.length > 0 ? '+ Tap to Add More Photos' : 'Tap to upload photos of work done today'}
+                                            {selectedPhotoFiles.length > 0 ? '+ Tap to Add More Photos' : 'Tap to upload photos of work done'}
                                         </p>
                                         <p className="text-[10px] text-slate-400 mt-0.5">Select multiple images from camera or gallery</p>
                                     </div>
@@ -2346,14 +2435,17 @@ const CarpenterManagement = () => {
                                         className="w-4 h-4 text-amber-600 rounded border-slate-300 focus:ring-amber-500"
                                     />
                                     <span className="text-xs font-bold text-slate-700">
-                                        Mark Project 100% Completed Today
+                                        Mark Project 100% Completed
                                     </span>
                                 </label>
 
                                 <div className="pt-4 flex items-center justify-end gap-2 border-t border-slate-100">
                                     <button
                                         type="button"
-                                        onClick={() => setShowDailyLogModal(false)}
+                                        onClick={() => {
+                                            setShowDailyLogModal(false);
+                                            setEditingDailyLog(null);
+                                        }}
                                         className="px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors"
                                     >
                                         Cancel
@@ -2363,7 +2455,7 @@ const CarpenterManagement = () => {
                                         disabled={isSubmittingLog}
                                         className="px-5 py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl shadow-md transition-all"
                                     >
-                                        {isSubmittingLog ? 'Saving Progress...' : "Save Today's Work"}
+                                        {isSubmittingLog ? 'Saving Progress...' : editingDailyLog ? 'Update Work Log' : "Save Today's Work"}
                                     </button>
                                 </div>
                             </form>
@@ -2440,10 +2532,10 @@ const CarpenterManagement = () => {
                                             </div>
 
                                             <div>
-                                                <span className="text-[10px] font-bold uppercase text-slate-400 block">Target Completion</span>
-                                                <span className="text-xs font-bold text-slate-800 mt-1 block">
-                                                    {activeAssignmentDetails?.targetDate ? new Date(activeAssignmentDetails.targetDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Open-ended'}
-                                                </span>
+                                                <span className="text-[10px] font-bold uppercase text-slate-400 block">Status</span>
+                                                <div className="mt-1">
+                                                    {renderStatusBadge(activeAssignmentDetails?.status)}
+                                                </div>
                                             </div>
 
                                             {activeAssignmentDetails?.aeName && (
@@ -2459,12 +2551,75 @@ const CarpenterManagement = () => {
                                                     <span>{activeAssignmentDetails.siteAddress}</span>
                                                 </div>
                                             )}
+                                        </div>
 
-                                            {activeAssignmentDetails?.scopeOfWork && (
-                                                <div className="sm:col-span-3 text-xs text-slate-600">
-                                                    <strong className="text-slate-700">Scope of Work:</strong> {activeAssignmentDetails.scopeOfWork}
+                                        {/* Carpenter Team & Transition Tracking (Handling Carpenters Coming and Going) */}
+                                        <div className="p-4 bg-gradient-to-r from-amber-50/90 to-orange-50/90 rounded-2xl border border-amber-200/90 space-y-3">
+                                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                                <div className="flex items-center gap-2.5">
+                                                    <div className="w-8 h-8 rounded-xl bg-amber-600 text-white flex items-center justify-center font-bold shadow-xs">
+                                                        <HardHat size={16} />
+                                                    </div>
+                                                    <div>
+                                                        <span className="text-[10px] font-black uppercase text-amber-800 tracking-wider">Active Assigned Carpenter</span>
+                                                        <div className="flex items-center gap-2 mt-0.5">
+                                                            <span className="font-black text-slate-900 text-sm">{activeAssignmentDetails?.carpenterName}</span>
+                                                            {activeAssignmentDetails?.carpenterPhone && (
+                                                                <a
+                                                                    href={`tel:${activeAssignmentDetails.carpenterPhone}`}
+                                                                    className="inline-flex items-center gap-1 text-xs font-bold text-blue-600 hover:text-blue-800 bg-white px-2 py-0.5 rounded-lg border border-blue-200 shadow-xs"
+                                                                    title="Call Carpenter"
+                                                                >
+                                                                    <Phone size={11} />
+                                                                    <span>{activeAssignmentDetails.carpenterPhone}</span>
+                                                                </a>
+                                                            )}
+                                                        </div>
+                                                    </div>
                                                 </div>
-                                            )}
+
+                                                {canManage && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={handleOpenChangeCarpenterModal}
+                                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-xl text-xs font-bold shadow-xs transition-colors self-start sm:self-auto"
+                                                        title="Handover or replace carpenter on site"
+                                                    >
+                                                        <ArrowRightLeft size={13} className="text-amber-700" />
+                                                        <span>+ Handover / Change Carpenter</span>
+                                                    </button>
+                                                )}
+                                            </div>
+
+                                            {/* Previous carpenters history */}
+                                            {(() => {
+                                                const history = Array.isArray(activeAssignmentDetails?.carpentersHistory) ? activeAssignmentDetails.carpentersHistory : [];
+                                                const pastCarpenters = history.filter(h => h.endDate || h.status === 'RELIEVED' || h.status === 'INACTIVE');
+                                                if (pastCarpenters.length === 0) return null;
+
+                                                return (
+                                                    <div className="pt-2 border-t border-amber-200/60 space-y-1.5">
+                                                        <div className="flex items-center gap-1 text-[10px] font-black uppercase text-slate-600">
+                                                            <History size={12} className="text-amber-600" />
+                                                            <span>Carpenter Transition History ({pastCarpenters.length} past):</span>
+                                                        </div>
+                                                        <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                                                            {pastCarpenters.map((ph, phIdx) => (
+                                                                <div key={phIdx} className="bg-white/80 p-2.5 rounded-xl border border-amber-200/50 flex flex-col sm:flex-row sm:items-center justify-between text-xs gap-1">
+                                                                    <div>
+                                                                        <strong className="text-slate-800">{ph.carpenterName}</strong>
+                                                                        {ph.carpenterPhone && <span className="text-slate-500 ml-1">({ph.carpenterPhone})</span>}
+                                                                        {ph.reason && <span className="text-[11px] text-amber-800 italic ml-2">• Reason: {ph.reason}</span>}
+                                                                    </div>
+                                                                    <div className="text-[10px] text-slate-400 font-medium">
+                                                                        Relieved on: {ph.endDate ? new Date(ph.endDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Previous'}
+                                                                    </div>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })()}
                                         </div>
 
                                         {/* Connected Carpenter Hub Financial Ledger: Visible to User 1 (Admin) & User 2 (Chief Executive Operator) only */}
@@ -2591,10 +2746,41 @@ const CarpenterManagement = () => {
                                                                     <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 font-mono">
                                                                         Progress: {log.progressPercentage}%
                                                                     </span>
+                                                                    {log.carpenterNames && (
+                                                                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-900 bg-amber-50 px-2 py-0.5 rounded border border-amber-200/70">
+                                                                            <HardHat size={11} className="text-amber-600" />
+                                                                            <span>{log.carpenterNames}</span>
+                                                                        </span>
+                                                                    )}
                                                                 </div>
 
-                                                                <div className="text-[11px] text-slate-400 font-medium">
-                                                                    {log.carpentersCount} carpenter(s) • {log.hoursWorked} hrs worked
+                                                                <div className="flex items-center gap-2">
+                                                                    <div className="text-[11px] text-slate-400 font-medium">
+                                                                        {log.carpentersCount} carpenter(s) • {log.hoursWorked} hrs worked
+                                                                    </div>
+                                                                    {canManage && (
+                                                                        <div className="flex items-center gap-1 pl-1 border-l border-slate-200">
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => {
+                                                                                    handleOpenDailyLogModal(activeAssignmentDetails, log);
+                                                                                }}
+                                                                                className="inline-flex items-center gap-1 px-2 py-1 text-slate-600 hover:text-amber-700 hover:bg-amber-50 rounded-lg text-xs font-bold transition-colors"
+                                                                                title="Edit this daily work log"
+                                                                            >
+                                                                                <Edit3 size={13} />
+                                                                                <span>Edit</span>
+                                                                            </button>
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => handleDeleteDailyLog(log.id)}
+                                                                                className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                                                                                title="Delete this work log"
+                                                                            >
+                                                                                <Trash2 size={13} />
+                                                                            </button>
+                                                                        </div>
+                                                                    )}
                                                                 </div>
                                                             </div>
 
@@ -2653,9 +2839,130 @@ const CarpenterManagement = () => {
                                     onClick={() => setShowDetailsModal(false)}
                                     className="px-5 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold transition-colors"
                                 >
-                                    Close Details
+                                    Close
                                 </button>
                             </div>
+                        </motion.div>
+                    </div>
+                )}
+            </AnimatePresence>
+
+            {/* ========================================================= */}
+            {/* MODAL 4: HANDOVER / CHANGE CARPENTER MODAL                 */}
+            {/* ========================================================= */}
+            <AnimatePresence>
+                {showChangeCarpenterModal && activeAssignmentDetails && (
+                    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
+                        <motion.div
+                            initial={{ opacity: 0, scale: 0.95 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            exit={{ opacity: 0, scale: 0.95 }}
+                            className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-md overflow-hidden my-8"
+                        >
+                            <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between bg-amber-50/50">
+                                <div className="flex items-center gap-2.5">
+                                    <div className="w-9 h-9 rounded-xl bg-amber-600 text-white flex items-center justify-center shadow-md shadow-amber-500/20">
+                                        <ArrowRightLeft size={18} />
+                                    </div>
+                                    <div>
+                                        <h3 className="font-black text-slate-800 text-base">Handover / Change Carpenter</h3>
+                                        <p className="text-xs text-slate-400">Track carpenters coming & going on site</p>
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowChangeCarpenterModal(false)}
+                                    className="p-2 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100 transition-colors"
+                                >
+                                    <X size={18} />
+                                </button>
+                            </div>
+
+                            <form onSubmit={handleChangeCarpenterSubmit} className="p-6 space-y-4">
+                                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-600">
+                                    <span className="font-bold text-slate-700 block">Current Active Carpenter:</span>
+                                    <span>{activeAssignmentDetails.carpenterName} ({activeAssignmentDetails.carpenterPhone || 'No phone'})</span>
+                                </div>
+
+                                <div>
+                                    <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
+                                        New Carpenter Name *
+                                    </label>
+                                    <input
+                                        type="text"
+                                        required
+                                        value={changeCarpenterForm.newCarpenterName}
+                                        onChange={(e) => setChangeCarpenterForm({ ...changeCarpenterForm, newCarpenterName: e.target.value })}
+                                        placeholder="e.g. Suresh Babu"
+                                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
+                                        New Carpenter Number (10 digit number) *
+                                    </label>
+                                    <input
+                                        type="tel"
+                                        required
+                                        maxLength={10}
+                                        value={changeCarpenterForm.newCarpenterPhone}
+                                        onChange={(e) => {
+                                            const digits = e.target.value.replace(/\D/g, '').slice(0, 10);
+                                            setChangeCarpenterForm({ ...changeCarpenterForm, newCarpenterPhone: digits });
+                                        }}
+                                        placeholder="e.g. 9840123456"
+                                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
+                                    />
+                                    <span className="text-[10px] text-slate-400 mt-0.5 block">
+                                        {changeCarpenterForm.newCarpenterPhone.length}/10 digits
+                                        {changeCarpenterForm.newCarpenterPhone.length === 10 ? ' ✓' : ''}
+                                    </span>
+                                </div>
+
+                                <div>
+                                    <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
+                                        Handover / Effective Date *
+                                    </label>
+                                    <input
+                                        type="date"
+                                        required
+                                        value={changeCarpenterForm.handoverDate}
+                                        onChange={(e) => setChangeCarpenterForm({ ...changeCarpenterForm, handoverDate: e.target.value })}
+                                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none"
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="block text-[11px] font-black uppercase text-slate-600 mb-1">
+                                        Handover Reason / Notes
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={changeCarpenterForm.handoverReason}
+                                        onChange={(e) => setChangeCarpenterForm({ ...changeCarpenterForm, handoverReason: e.target.value })}
+                                        placeholder="e.g. Previous carpenter completed carcass, new carpenter for shutters"
+                                        className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
+                                    />
+                                </div>
+
+                                <div className="pt-4 flex items-center justify-end gap-2 border-t border-slate-100">
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowChangeCarpenterModal(false)}
+                                        className="px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors"
+                                    >
+                                        Cancel
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        disabled={isSubmittingCarpenterChange}
+                                        className="px-5 py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl shadow-md transition-all"
+                                    >
+                                        {isSubmittingCarpenterChange ? 'Saving Handover...' : 'Confirm Handover'}
+                                    </button>
+                                </div>
+                            </form>
                         </motion.div>
                     </div>
                 )}
