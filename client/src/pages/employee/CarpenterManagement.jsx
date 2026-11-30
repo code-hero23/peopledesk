@@ -58,6 +58,7 @@ const STATUS_OPTIONS = [
 const CARPENTER_HUB_STATUSES = [
     'On process-90%',
     'On process-50%',
+    'Snag work',
     'Completed',
     'Pending',
     'Hold'
@@ -176,6 +177,7 @@ const CarpenterManagement = () => {
         siteName: '',
         carpenterName: '',
         workOrderValue: '',
+        leoSirRate: '',
         cookscapeRate: '',
         advance: '',
         remarks: '',
@@ -520,7 +522,7 @@ const CarpenterManagement = () => {
         (assignments || []).forEach(a => {
             if (a.aeName && a.aeName.trim()) set.add(a.aeName.trim());
         });
-        ['Balaji', 'Rajesh', 'Vijay', 'Naveen', 'Karthik', 'Suresh'].forEach(name => set.add(name));
+        ['Sabarish', 'Prem', 'Balaji', 'Rajesh', 'Vijay', 'Naveen', 'Karthik', 'Suresh'].forEach(name => set.add(name));
         return Array.from(set).sort((a, b) => a.localeCompare(b));
     }, [systemAEList, carpenterRecords, assignments]);
 
@@ -584,8 +586,9 @@ const CarpenterManagement = () => {
             const wo = Number(r.workOrderValue) || 0;
             const cs = Number(r.cookscapeRate) || 0;
             const adv = Number(r.advance) || 0;
-            const leo = r.leoSirRate !== undefined ? Number(r.leoSirRate) : (wo * 0.10);
-            const bal = r.balance !== undefined ? Number(r.balance) : (cs - adv);
+            // Benchmark: Leo sir Rate is 9% of work order value unless specified
+            const leo = r.leoSirRate !== undefined && r.leoSirRate !== null ? Number(r.leoSirRate) : (wo * 0.09);
+            const bal = r.balance !== undefined && r.balance !== null ? Number(r.balance) : (cs - adv);
 
             totalWO += wo;
             totalLeo += leo;
@@ -662,10 +665,12 @@ const CarpenterManagement = () => {
         const wo = parseFloat(hubFormData.workOrderValue) || 0;
         const cs = parseFloat(hubFormData.cookscapeRate) || 0;
         const adv = parseFloat(hubFormData.advance) || 0;
-        const leo = wo * 0.10;
+        const leo = hubFormData.leoSirRate !== undefined && hubFormData.leoSirRate !== ''
+            ? parseFloat(hubFormData.leoSirRate)
+            : (wo * 0.09);
         const bal = cs - adv;
         return { leo, bal };
-    }, [hubFormData.workOrderValue, hubFormData.cookscapeRate, hubFormData.advance]);
+    }, [hubFormData.workOrderValue, hubFormData.cookscapeRate, hubFormData.advance, hubFormData.leoSirRate]);
 
     const handleOpenHubAdd = () => {
         setEditingHubRecord(null);
@@ -676,6 +681,7 @@ const CarpenterManagement = () => {
             siteName: '',
             carpenterName: '',
             workOrderValue: '',
+            leoSirRate: '',
             cookscapeRate: '',
             advance: '',
             remarks: '',
@@ -693,6 +699,7 @@ const CarpenterManagement = () => {
             siteName: record.siteName || '',
             carpenterName: record.carpenterName || '',
             workOrderValue: record.workOrderValue ?? '',
+            leoSirRate: record.leoSirRate ?? '',
             cookscapeRate: record.cookscapeRate ?? '',
             advance: record.advance ?? '',
             remarks: record.remarks || '',
@@ -758,11 +765,11 @@ const CarpenterManagement = () => {
     };
 
     const formatCurrency = (val) => {
-        return new Intl.NumberFormat('en-IN', {
-            style: 'currency',
-            currency: 'INR',
-            maximumFractionDigits: 0
-        }).format(val || 0);
+        const num = Number(val) || 0;
+        if (num < 0) {
+            return `-₹${Math.abs(num).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        }
+        return `₹${num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     };
 
     // ==========================================
@@ -815,7 +822,7 @@ const CarpenterManagement = () => {
                         clientName: finalClient,
                         siteName: finalSite,
                         projectValue: valNum,
-                        leoSirRate: valNum * 0.10,
+                        leoSirRate: valNum * 0.09,
                         aeName: ae || 'Balaji',
                         carpenterName: carpenter,
                         location: location || finalSite,
@@ -891,47 +898,43 @@ const CarpenterManagement = () => {
         try {
             const sampleData = [
                 {
-                    'Client Name': 'Rajesh Sharma',
-                    'Project Name': 'Villa 402 Palm Meadows',
-                    'Project Value': 450000,
-                    'AE Name': 'Balaji',
-                    'Carpenter Name': 'Suresh Kumar',
-                    'Site Address': 'ECR Chennai',
+                    'AE NAME': 'Sabarish',
+                    'Client Name': 'Abirami Ashok kumar',
+                    'Site Name': 'Villa, CMN luxury Garden, Noombal',
+                    'Carpenter Name': 'Allen',
+                    'Work Order value': 700000,
+                    'Leo sir Rate': 63000,
+                    'Cookscape Rate': 67000,
+                    'Advance': 83000,
+                    'Status': 'Snag work',
+                    'Remarks': 'Snag work in progress'
+                },
+                {
+                    'AE NAME': 'Prem',
+                    'Client Name': 'Rajendra Govindha Swamy',
+                    'Site Name': 'Mugalivakkam',
+                    'Carpenter Name': 'Santhosh',
+                    'Work Order value': 575000,
+                    'Leo sir Rate': 51750,
+                    'Cookscape Rate': 52800,
+                    'Advance': 43800,
                     'Status': 'On process-90%',
-                    'Remarks': 'Kitchen & Wardrobe woodwork'
-                },
-                {
-                    'Client Name': 'Priya Sundaram',
-                    'Project Name': 'Horizon Heights Flat 8B',
-                    'Project Value': 320000,
-                    'AE Name': 'Karthik',
-                    'Carpenter Name': 'To Be Assigned',
-                    'Site Address': 'OMR Chennai',
-                    'Status': 'On process-50%',
-                    'Remarks': 'Full interior woodwork'
-                },
-                {
-                    'Client Name': 'Arun Enterprises',
-                    'Project Name': 'Commercial Office 3rd Floor',
-                    'Project Value': 680000,
-                    'AE Name': 'Prabu',
-                    'Carpenter Name': 'Murugan',
-                    'Site Address': 'Guindy Industrial Estate',
-                    'Status': 'Pending',
-                    'Remarks': 'Awaiting layout drawings'
+                    'Remarks': 'Interior woodwork 90% completed'
                 }
             ];
 
             const worksheet = XLSX.utils.json_to_sheet(sampleData);
             worksheet['!cols'] = [
-                { wch: 22 },
+                { wch: 16 },
                 { wch: 28 },
-                { wch: 16 },
-                { wch: 16 },
+                { wch: 36 },
                 { wch: 20 },
-                { wch: 24 },
                 { wch: 18 },
-                { wch: 30 }
+                { wch: 16 },
+                { wch: 16 },
+                { wch: 14 },
+                { wch: 18 },
+                { wch: 32 }
             ];
             const workbook = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(workbook, worksheet, 'Projects');
@@ -940,6 +943,22 @@ const CarpenterManagement = () => {
         } catch (err) {
             console.error('Template download error:', err);
             toast.error('Could not generate sample template: ' + err.message);
+        }
+    };
+
+    const [isLoadingSample, setIsLoadingSample] = useState(false);
+    const handleLoadSheetSample = async () => {
+        setIsLoadingSample(true);
+        try {
+            const res = await axios.post(`${baseUrl}/carpenter-management/seed-sheet-data`, {}, authHeaders);
+            toast.success(res.data?.message || 'Loaded spreadsheet data successfully!');
+            fetchSiteAssignments();
+            dispatch(getCarpenterRecords());
+        } catch (err) {
+            console.error('Load sample error:', err);
+            toast.error(err.response?.data?.message || 'Failed to load sample data');
+        } finally {
+            setIsLoadingSample(false);
         }
     };
 
@@ -967,7 +986,7 @@ const CarpenterManagement = () => {
         const totalRows = previewRows.length;
         const validRows = previewRows.filter(r => r.isValid).length;
         const totalValue = previewRows.reduce((acc, r) => acc + (r.projectValue || 0), 0);
-        const totalLeoRate = totalValue * 0.10;
+        const totalLeoRate = totalValue * 0.09;
         return { totalRows, validRows, totalValue, totalLeoRate };
     }, [previewRows]);
 
@@ -1023,6 +1042,17 @@ const CarpenterManagement = () => {
                             >
                                 <UploadCloud size={16} className="text-emerald-600" />
                                 <span>Upload Project Sheet</span>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={handleLoadSheetSample}
+                                disabled={isLoadingSample}
+                                className="flex items-center gap-1.5 px-3 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-900 border border-rose-200 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
+                                title="Load exact data from Excel sheet (Sabarish & Prem sites)"
+                            >
+                                <Sparkles size={15} className={`text-rose-600 ${isLoadingSample ? 'animate-spin' : ''}`} />
+                                <span>{isLoadingSample ? 'Loading...' : 'Load Sheet Data'}</span>
                             </button>
 
                             <button
@@ -1436,13 +1466,13 @@ const CarpenterManagement = () => {
 
                         <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">
                             <div className="flex items-center justify-between text-slate-400">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-rose-500">Leo Sir (10%)</span>
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-rose-500">Leo sir Rate (9%)</span>
                                 <TrendingUp size={16} className="text-rose-500" />
                             </div>
                             <div className="text-lg sm:text-xl font-black text-rose-600 mt-2 font-mono">
                                 {formatCurrency(hubMetrics.totalLeo)}
                             </div>
-                            <span className="text-[10px] text-slate-400 mt-0.5 block">10% of total work orders</span>
+                            <span className="text-[10px] text-slate-400 mt-0.5 block">9% Labour Benchmark</span>
                         </div>
 
                         <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm">
@@ -1535,20 +1565,20 @@ const CarpenterManagement = () => {
                     <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
                         <div className="overflow-x-auto">
                             <table className="w-full text-left border-collapse text-xs">
-                                <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase tracking-wider text-[10px] font-black select-none">
+                                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase tracking-wider text-[10px] font-black select-none">
                                     <tr>
                                         <th className="py-3.5 px-3 w-10 text-center">#</th>
-                                        <th className="py-3.5 px-3 min-w-[120px]">AE Name</th>
-                                        <th className="py-3.5 px-3 min-w-[140px]">Client Name</th>
-                                        <th className="py-3.5 px-3 min-w-[140px]">Site Name</th>
-                                        <th className="py-3.5 px-3 min-w-[140px]">Carpenter</th>
-                                        <th className="py-3.5 px-3 min-w-[110px] text-right">Work Order</th>
-                                        <th className="py-3.5 px-3 min-w-[110px] text-right">Leo Sir (10%)</th>
-                                        <th className="py-3.5 px-3 min-w-[110px] text-right">CS Rate</th>
-                                        <th className="py-3.5 px-3 min-w-[100px] text-right">Advance</th>
-                                        <th className="py-3.5 px-3 min-w-[100px] text-right">Balance</th>
-                                        <th className="py-3.5 px-3 min-w-[110px]">Status</th>
-                                        <th className="py-3.5 px-3 min-w-[120px]">Remarks</th>
+                                        <th className="py-3.5 px-3 min-w-[120px]">AE NAME</th>
+                                        <th className="py-3.5 px-3 min-w-[150px]">Client Name</th>
+                                        <th className="py-3.5 px-3 min-w-[160px]">Site Name</th>
+                                        <th className="py-3.5 px-3 min-w-[140px]">Carpenter Name</th>
+                                        <th className="py-3.5 px-3 min-w-[130px] text-right bg-rose-50/90 text-rose-900 border-l border-rose-200 font-black">Work Order value</th>
+                                        <th className="py-3.5 px-3 min-w-[120px] text-right bg-rose-50/90 text-rose-900 font-black">Leo sir Rate</th>
+                                        <th className="py-3.5 px-3 min-w-[120px] text-right bg-rose-50/90 text-rose-900 font-black">Cookscape Rate</th>
+                                        <th className="py-3.5 px-3 min-w-[110px] text-right bg-rose-50/90 text-rose-900 font-black">Advance</th>
+                                        <th className="py-3.5 px-3 min-w-[110px] text-right bg-rose-50/90 text-rose-900 border-r border-rose-200 font-black">Balance</th>
+                                        <th className="py-3.5 px-3 min-w-[120px]">Status</th>
+                                        <th className="py-3.5 px-3 min-w-[130px]">Remarks</th>
                                         <th className="py-3.5 px-3 min-w-[90px]">Created</th>
                                         <th className="py-3.5 px-3 min-w-[160px]">Assigned Site Work</th>
                                         <th className="py-3.5 px-3 w-20 text-right">Actions</th>
@@ -1557,6 +1587,7 @@ const CarpenterManagement = () => {
                                 <tbody className="divide-y divide-slate-100">
                                     {filteredHubRecords.map((item, index) => {
                                         const linkedAssign = findLinkedAssignment(item);
+                                        const balNum = Number(item.balance) || 0;
                                         return (
                                             <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
                                                 <td className="py-3 px-3 text-center text-slate-400 font-mono font-bold">
@@ -1584,36 +1615,63 @@ const CarpenterManagement = () => {
                                                     </div>
                                                 </td>
 
-                                                <td className="py-3 px-3 text-right font-mono font-bold text-slate-800">
+                                                <td className="py-3 px-3 text-right font-mono font-bold text-slate-900 bg-rose-50/20 border-l border-rose-100/60">
                                                     {formatCurrency(item.workOrderValue)}
                                                 </td>
 
-                                                <td className="py-3 px-3 text-right font-mono font-bold text-rose-600">
-                                                    {formatCurrency(item.leoSirRate || (item.workOrderValue * 0.10))}
+                                                <td className="py-3 px-3 text-right font-mono font-bold text-slate-700 bg-rose-50/20">
+                                                    {formatCurrency(item.leoSirRate || (item.workOrderValue * 0.09))}
                                                 </td>
 
-                                                <td className="py-3 px-3 text-right font-mono font-bold text-teal-700">
+                                                <td className="py-3 px-3 text-right font-mono font-bold text-slate-900 bg-rose-50/20">
                                                     {formatCurrency(item.cookscapeRate)}
                                                 </td>
 
-                                                <td className="py-3 px-3 text-right font-mono font-bold text-blue-700">
+                                                <td className="py-3 px-3 text-right font-mono font-bold text-slate-900 bg-rose-50/20">
                                                     {formatCurrency(item.advance)}
                                                 </td>
 
-                                                <td className="py-3 px-3 text-right font-mono font-black text-emerald-600">
-                                                    {formatCurrency(item.balance)}
+                                                <td className="py-3 px-3 text-right font-mono font-black bg-rose-50/20 border-r border-rose-100/60">
+                                                    <span className={`inline-block px-1.5 py-0.5 rounded font-mono ${
+                                                        balNum < 0
+                                                            ? 'text-rose-600 bg-rose-100/80 font-black'
+                                                            : 'text-emerald-700 font-bold'
+                                                    }`}>
+                                                        {formatCurrency(item.balance)}
+                                                    </span>
                                                 </td>
 
                                                 <td className="py-3 px-3">
-                                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                                                        (item.status || '').toLowerCase().includes('completed')
-                                                            ? 'bg-emerald-100 text-emerald-800'
-                                                            : (item.status || '').toLowerCase().includes('hold')
-                                                            ? 'bg-rose-100 text-rose-800'
-                                                            : 'bg-blue-100 text-blue-800'
-                                                    }`}>
-                                                        {item.status || 'Pending'}
-                                                    </span>
+                                                    {(() => {
+                                                        const s = (item.status || 'Pending').trim();
+                                                        const lower = s.toLowerCase();
+                                                        if (lower.includes('snag')) {
+                                                            return (
+                                                                <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300">
+                                                                    Snag work
+                                                                </span>
+                                                            );
+                                                        }
+                                                        if (lower.includes('completed')) {
+                                                            return (
+                                                                <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                                                    Completed
+                                                                </span>
+                                                            );
+                                                        }
+                                                        if (lower.includes('hold')) {
+                                                            return (
+                                                                <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-rose-100 text-rose-800 border border-rose-200">
+                                                                    Hold
+                                                                </span>
+                                                            );
+                                                        }
+                                                        return (
+                                                            <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-blue-100 text-blue-800 border border-blue-200">
+                                                                {s}
+                                                            </span>
+                                                        );
+                                                    })()}
                                                 </td>
 
                                                 <td className="py-3 px-3 text-[11px] text-slate-500 italic truncate max-w-[140px]" title={item.remarks || ''}>
@@ -2748,52 +2806,88 @@ const CarpenterManagement = () => {
                                     </div>
                                 </div>
 
-                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                                     <div>
-                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Work Order (₹)</label>
+                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">
+                                            Work Order (₹) *
+                                        </label>
                                         <input
                                             type="number"
                                             step="0.01"
+                                            required
                                             value={hubFormData.workOrderValue}
-                                            onChange={(e) => setHubFormData({ ...hubFormData, workOrderValue: e.target.value })}
-                                            placeholder="0"
+                                            onChange={(e) => {
+                                                const val = e.target.value;
+                                                const num = parseFloat(val) || 0;
+                                                const autoLeo = num > 0 ? String(Math.round(num * 0.09 * 100) / 100) : '';
+                                                setHubFormData({
+                                                    ...hubFormData,
+                                                    workOrderValue: val,
+                                                    leoSirRate: hubFormData.leoSirRate ? hubFormData.leoSirRate : autoLeo,
+                                                    cookscapeRate: hubFormData.cookscapeRate ? hubFormData.cookscapeRate : autoLeo
+                                                });
+                                            }}
+                                            placeholder="e.g. 700000"
                                             className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold focus:bg-white outline-none"
                                         />
                                     </div>
                                     <div>
-                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Cookscape Rate (₹)</label>
+                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">
+                                            Leo sir Rate (₹)
+                                            <span className="text-[9px] text-teal-600 font-bold ml-1">(9% Bench)</span>
+                                        </label>
                                         <input
                                             type="number"
                                             step="0.01"
+                                            value={hubFormData.leoSirRate}
+                                            onChange={(e) => setHubFormData({ ...hubFormData, leoSirRate: e.target.value })}
+                                            placeholder="Auto 9% = 0"
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold focus:bg-white outline-none text-teal-700"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">
+                                            Cookscape Rate (₹) *
+                                        </label>
+                                        <input
+                                            type="number"
+                                            step="0.01"
+                                            required
                                             value={hubFormData.cookscapeRate}
                                             onChange={(e) => setHubFormData({ ...hubFormData, cookscapeRate: e.target.value })}
-                                            placeholder="0"
+                                            placeholder="e.g. 67000"
                                             className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold focus:bg-white outline-none"
                                         />
                                     </div>
                                     <div>
-                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">Advance Paid (₹)</label>
+                                        <label className="block text-[11px] font-black uppercase text-slate-500 mb-1">
+                                            Advance Paid (₹)
+                                        </label>
                                         <input
                                             type="number"
                                             step="0.01"
                                             value={hubFormData.advance}
                                             onChange={(e) => setHubFormData({ ...hubFormData, advance: e.target.value })}
-                                            placeholder="0"
+                                            placeholder="e.g. 83000"
                                             className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold focus:bg-white outline-none"
                                         />
                                     </div>
                                 </div>
 
                                 {/* Live Calculations Box */}
-                                <div className="p-3 bg-amber-50/60 rounded-xl border border-amber-200/80 flex items-center justify-between text-xs font-mono">
+                                <div className="p-3 bg-amber-50/70 rounded-xl border border-amber-200/80 flex items-center justify-between text-xs font-mono">
                                     <div>
-                                        <span className="text-[10px] text-slate-400 uppercase font-sans font-bold block">Calculated Balance</span>
-                                        <span className={`font-black text-sm ${liveHubCalculations.bal < 0 ? 'text-rose-600' : 'text-slate-800'}`}>
+                                        <span className="text-[10px] text-slate-500 uppercase font-sans font-bold block">
+                                            Calculated Balance (CS - Advance)
+                                        </span>
+                                        <span className={`font-black text-sm ${liveHubCalculations.bal < 0 ? 'text-rose-600 bg-rose-100 px-1.5 py-0.5 rounded' : 'text-slate-800'}`}>
                                             {formatCurrency(liveHubCalculations.bal)}
                                         </span>
                                     </div>
                                     <div className="text-right">
-                                        <span className="text-[10px] text-slate-400 uppercase font-sans font-bold block">Leo Rate (10% WO)</span>
+                                        <span className="text-[10px] text-slate-500 uppercase font-sans font-bold block">
+                                            Leo sir Rate (9% Benchmark)
+                                        </span>
                                         <span className="font-black text-sm text-teal-700">
                                             {formatCurrency(liveHubCalculations.leo)}
                                         </span>
@@ -3012,7 +3106,7 @@ const CarpenterManagement = () => {
                                             </div>
 
                                             <div className="p-3 bg-teal-50/70 border border-teal-200/80 rounded-2xl">
-                                                <span className="text-[10px] font-black uppercase text-teal-700 block">Leo Sir Rate (10%)</span>
+                                                <span className="text-[10px] font-black uppercase text-teal-700 block">Leo sir Rate (9%)</span>
                                                 <span className="text-xl font-black text-teal-800 mt-0.5 block font-mono">
                                                     {formatCurrency(previewMetrics.totalLeoRate)}
                                                 </span>
@@ -3026,7 +3120,7 @@ const CarpenterManagement = () => {
                                                     Sheet Preview (Showing {Math.min(previewRows.length, 10)} of {previewRows.length} rows)
                                                 </span>
                                                 <span className="text-[11px] text-slate-400">
-                                                    Auto-calculates Leo 10% & CS Rate
+                                                    Auto-calculates Leo 9% & CS Rate
                                                 </span>
                                             </div>
 
@@ -3037,7 +3131,7 @@ const CarpenterManagement = () => {
                                                             <th className="py-2 px-3">#</th>
                                                             <th className="py-2 px-3">Client / Site Name</th>
                                                             <th className="py-2 px-3 text-right">Project Value</th>
-                                                            <th className="py-2 px-3 text-right">Leo 10%</th>
+                                                            <th className="py-2 px-3 text-right">Leo 9%</th>
                                                             <th className="py-2 px-3">AE Name</th>
                                                             <th className="py-2 px-3">Carpenter</th>
                                                             <th className="py-2 px-3">Location</th>

@@ -214,19 +214,29 @@ const createAssignment = async (req, res) => {
             const valNum = parseFloat(String(rawWO).replace(/[^0-9.-]/g, ''));
             if (!isNaN(valNum) && valNum > 0) {
                 try {
-                    const leo = valNum * 0.10;
+                    // Leo sir Rate benchmark is 9% of customer work order value
+                    const leo = req.body.leoSirRate !== undefined && req.body.leoSirRate !== null && req.body.leoSirRate !== ''
+                        ? parseFloat(req.body.leoSirRate)
+                        : (valNum * 0.09);
+                    // Cookscape Rate is the agreed carpenter labour contract rate (defaults to 9% labour benchmark)
+                    const csRate = req.body.cookscapeRate !== undefined && req.body.cookscapeRate !== null && req.body.cookscapeRate !== ''
+                        ? parseFloat(req.body.cookscapeRate)
+                        : leo;
+                    const adv = req.body.advance ? parseFloat(req.body.advance) : 0;
+                    const bal = csRate - adv;
+
                     const hubRec = await prisma.carpenterRecord.create({
                         data: {
                             aeName: aeName || '',
                             clientName: unifiedName,
-                            siteName: unifiedName,
+                            siteName: siteAddress || unifiedName,
                             carpenterName: carpenterName,
                             workOrderValue: valNum,
                             leoSirRate: leo,
-                            cookscapeRate: valNum,
-                            advance: 0,
-                            balance: valNum,
-                            status: initialProg >= 100 ? 'Completed' : (initialProg >= 80 ? 'On process-90%' : (initialProg >= 40 ? 'On process-50%' : 'Pending')),
+                            cookscapeRate: csRate,
+                            advance: adv,
+                            balance: bal,
+                            status: initialProg >= 100 ? 'Completed' : (initialProg >= 85 ? 'On process-90%' : (initialProg >= 40 ? 'On process-50%' : 'Pending')),
                             remarks: remarks || `Auto-created from Site Assignment`
                         }
                     });
@@ -600,11 +610,12 @@ const importProjectDetails = async (req, res) => {
             // Extract fields with smart normalization
             const client = String(n.clientname || n.client || n.customer || n.customername || '').trim();
             const site = String(n.sitename || n.site || n.projectname || n.project || '').trim();
-            const rawVal = n.projectvalue ?? n.value ?? n.workordervalue ?? n.workorder ?? n.wovalue ?? n.amount ?? n.ordervalue ?? 0;
+            const rawVal = n.workordervalue ?? n.workorder ?? n.wovalue ?? n.projectvalue ?? n.value ?? n.amount ?? n.ordervalue ?? 0;
             const ae = String(n.aename || n.ae || n.manager || n.applicationengineer || n.engineer || '').trim();
             const carpenter = String(n.carpentername || n.carpenter || n.contractor || '').trim() || 'To Be Assigned';
             const location = String(n.siteaddress || n.address || n.location || '').trim();
-            const rawCS = n.cookscaperate ?? n.cookscape ?? n.csrate ?? null;
+            const rawLeo = n.leosirrate ?? n.leosir ?? n.leorate ?? n.leo ?? null;
+            const rawCS = n.cookscaperate ?? n.cookscape ?? n.csrate ?? n.labourrate ?? n.carpenterrate ?? null;
             const rawAdv = n.advance ?? n.advancepaid ?? n.advanceamount ?? 0;
             const status = String(n.status || n.projectstatus || 'On process-90%').trim();
             const remarks = String(n.remarks || n.notes || 'Imported via project upload').trim();
@@ -618,8 +629,14 @@ const importProjectDetails = async (req, res) => {
             }
 
             const parsedVal = typeof rawVal === 'number' ? rawVal : parseFloat(String(rawVal).replace(/[^0-9.-]/g, '')) || 0;
-            const leoSirRate = parsedVal * 0.10;
-            const parsedCS = rawCS !== null ? (typeof rawCS === 'number' ? rawCS : parseFloat(String(rawCS).replace(/[^0-9.-]/g, '')) || parsedVal) : parsedVal;
+            // Benchmark: Leo sir Rate is 9% of customer work order value
+            const parsedLeo = rawLeo !== null && rawLeo !== undefined && rawLeo !== ''
+                ? (typeof rawLeo === 'number' ? rawLeo : parseFloat(String(rawLeo).replace(/[^0-9.-]/g, '')) || (parsedVal * 0.09))
+                : (parsedVal * 0.09);
+            // Cookscape Rate is the agreed carpenter labour contract amount (defaults to 9% labour benchmark)
+            const parsedCS = rawCS !== null && rawCS !== undefined && rawCS !== ''
+                ? (typeof rawCS === 'number' ? rawCS : parseFloat(String(rawCS).replace(/[^0-9.-]/g, '')) || parsedLeo)
+                : parsedLeo;
             const parsedAdv = typeof rawAdv === 'number' ? rawAdv : parseFloat(String(rawAdv).replace(/[^0-9.-]/g, '')) || 0;
             const balance = parsedCS - parsedAdv;
 
@@ -632,7 +649,7 @@ const importProjectDetails = async (req, res) => {
                         siteName: finalSite,
                         carpenterName: carpenter,
                         workOrderValue: parsedVal,
-                        leoSirRate,
+                        leoSirRate: parsedLeo,
                         cookscapeRate: parsedCS,
                         advance: parsedAdv,
                         balance,
@@ -723,7 +740,8 @@ const syncSystemProjects = async (req, res) => {
 
             if (!existingSet.has(key) && (p.projectValue || p.clientName)) {
                 const val = parseFloat(String(p.projectValue || '0').replace(/[^0-9.-]/g, '')) || 0;
-                const leo = val * 0.10;
+                // Leo Sir rate is 9% labour benchmark
+                const leo = val * 0.09;
                 const aeName = p.manager?.name || 'Balaji';
 
                 const hubRecord = await prisma.carpenterRecord.create({
@@ -734,9 +752,9 @@ const syncSystemProjects = async (req, res) => {
                         carpenterName: 'To Be Assigned',
                         workOrderValue: val,
                         leoSirRate: leo,
-                        cookscapeRate: val,
+                        cookscapeRate: leo,
                         advance: 0,
-                        balance: val,
+                        balance: leo,
                         status: p.siteStatus || 'On process-90%',
                         remarks: `Synced from System Project #${p.id}`
                     }
@@ -785,6 +803,23 @@ const clearAllData = async (req, res) => {
     }
 };
 
+// @desc    Seed exact Excel sheet data from user screenshot
+// @route   POST /api/carpenter-management/seed-sheet-data
+// @access  Private (Vendor Management / Admin only)
+const seedSheetData = async (req, res) => {
+    if (!isAuthorized(req.user)) {
+        return res.status(403).json({ message: 'Not authorized' });
+    }
+    try {
+        const { seedExactSheetData } = require('../../scripts/seedCarpenterSheetData');
+        await seedExactSheetData();
+        res.json({ message: 'Loaded exact spreadsheet data (Abirami Ashok kumar & Rajendra Govindha Swamy) successfully!' });
+    } catch (error) {
+        console.error('Seed carpenter sheet data error:', error);
+        res.status(500).json({ message: 'Failed to seed sheet data', error: error.message });
+    }
+};
+
 module.exports = {
     getAssignments,
     getAssignmentById,
@@ -796,5 +831,6 @@ module.exports = {
     getStats,
     importProjectDetails,
     syncSystemProjects,
-    clearAllData
+    clearAllData,
+    seedSheetData
 };

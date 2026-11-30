@@ -70,8 +70,10 @@ const createCarpenterRecord = async (req, res) => {
         const csRate = parseFloat(cookscapeRate) || 0;
         const adv = parseFloat(advance) || 0;
         
-        // Auto-calculations
-        const leoSirRate = woValue * 0.10;
+        // Auto-calculations: Leo sir Rate is benchmark 9% of Work Order value unless custom overridden
+        const leoSirRate = req.body.leoSirRate !== undefined && req.body.leoSirRate !== null && req.body.leoSirRate !== ''
+            ? parseFloat(req.body.leoSirRate)
+            : (woValue * 0.09);
         const balance = csRate - adv;
 
         const record = await prisma.carpenterRecord.create({
@@ -111,8 +113,10 @@ const updateCarpenterRecord = async (req, res) => {
         const csRate = parseFloat(cookscapeRate) || 0;
         const adv = parseFloat(advance) || 0;
         
-        // Auto-calculations
-        const leoSirRate = woValue * 0.10;
+        // Auto-calculations: Leo sir Rate is benchmark 9% of Work Order value unless custom overridden
+        const leoSirRate = req.body.leoSirRate !== undefined && req.body.leoSirRate !== null && req.body.leoSirRate !== ''
+            ? parseFloat(req.body.leoSirRate)
+            : (woValue * 0.09);
         const balance = csRate - adv;
 
         const record = await prisma.carpenterRecord.update({
@@ -173,32 +177,61 @@ const exportCarpenterRecords = async (req, res) => {
         const worksheet = workbook.addWorksheet('Carpenter Records');
 
         worksheet.columns = [
-            { header: 'AE NAME', key: 'aeName', width: 15 },
-            { header: 'CLIENT NAME', key: 'clientName', width: 25 },
-            { header: 'SITE NAME', key: 'siteName', width: 25 },
-            { header: 'CARPENTER NAME', key: 'carpenterName', width: 25 },
-            { header: 'WORK ORDER VALUE', key: 'workOrderValue', width: 20 },
-            { header: 'LEO SIR RATE (10%)', key: 'leoSirRate', width: 20 },
-            { header: 'COOKSCAPE RATE', key: 'cookscapeRate', width: 20 },
-            { header: 'ADVANCE', key: 'advance', width: 15 },
-            { header: 'BALANCE', key: 'balance', width: 15 },
-            { header: 'STATUS', key: 'status', width: 20 },
-            { header: 'REMARKS', key: 'remarks', width: 30 },
-            { header: 'CREATED AT', key: 'createdAt', width: 20 }
+            { header: 'AE NAME', key: 'aeName', width: 16 },
+            { header: 'Client Name', key: 'clientName', width: 28 },
+            { header: 'Site Name', key: 'siteName', width: 36 },
+            { header: 'Carpenter Name', key: 'carpenterName', width: 22 },
+            { header: 'Work Order value', key: 'workOrderValue', width: 20 },
+            { header: 'Leo sir Rate', key: 'leoSirRate', width: 18 },
+            { header: 'Cookscape Rate', key: 'cookscapeRate', width: 18 },
+            { header: 'Advance', key: 'advance', width: 16 },
+            { header: 'Balance', key: 'balance', width: 16 },
+            { header: 'Status', key: 'status', width: 20 },
+            { header: 'Remarks', key: 'remarks', width: 32 }
         ];
 
         records.forEach(record => {
-            worksheet.addRow(record);
+            const row = worksheet.addRow({
+                aeName: record.aeName || '',
+                clientName: record.clientName || '',
+                siteName: record.siteName || '',
+                carpenterName: record.carpenterName || '',
+                workOrderValue: Number(record.workOrderValue) || 0,
+                leoSirRate: Number(record.leoSirRate) || 0,
+                cookscapeRate: Number(record.cookscapeRate) || 0,
+                advance: Number(record.advance) || 0,
+                balance: Number(record.balance) || 0,
+                status: record.status || '',
+                remarks: record.remarks || ''
+            });
+
+            // Currency formatting for financial columns
+            [5, 6, 7, 8, 9].forEach(colIndex => {
+                const cell = row.getCell(colIndex);
+                cell.numFmt = '₹#,##0.00;[Red]-₹#,##0.00;"₹0.00"';
+            });
         });
 
-        // Styling the header
-        worksheet.getRow(1).eachCell((cell) => {
-            cell.font = { bold: true };
-            cell.fill = {
-                type: 'pattern',
-                pattern: 'solid',
-                fgColor: { argb: 'FFE0E0E0' }
-            };
+        // Styling the header row to match user's Excel sheet
+        const headerRow = worksheet.getRow(1);
+        headerRow.height = 24;
+        headerRow.eachCell((cell, colNumber) => {
+            cell.font = { bold: true, color: { argb: 'FF1F2937' }, size: 10 };
+            cell.alignment = { vertical: 'middle', horizontal: colNumber >= 5 && colNumber <= 9 ? 'right' : 'left' };
+            // Financial columns 5-9 get soft rose/pink background matching the screenshot
+            if (colNumber >= 5 && colNumber <= 9) {
+                cell.fill = {
+                    type: 'pattern',
+                    pattern: 'solid',
+                    fgColor: { argb: 'FFFCE8E6' } // soft pink/salmon
+                };
+            } else {
+                cell.fill = {
+                    type: 'pattern',
+                    pattern: 'solid',
+                    fgColor: { argb: 'FFF3F4F6' } // soft slate gray
+                };
+            }
         });
 
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
