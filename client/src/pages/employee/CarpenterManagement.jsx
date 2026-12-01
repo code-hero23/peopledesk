@@ -182,7 +182,11 @@ const CarpenterManagement = () => {
     const [isSubmittingAdvancePayment, setIsSubmittingAdvancePayment] = useState(false);
     const [advancePaymentForm, setAdvancePaymentForm] = useState({
         carpenterRecordId: null,
+        assignmentId: null,
         carpenterName: '',
+        aeName: '',
+        clientName: '',
+        siteName: '',
         clientSiteName: '',
         currentAdvance: 0,
         currentCookscapeRate: 0,
@@ -241,6 +245,7 @@ const CarpenterManagement = () => {
     // Modal: Add / Edit Carpenter Hub Record
     const [showHubModal, setShowHubModal] = useState(false);
     const [editingHubRecord, setEditingHubRecord] = useState(null);
+    const [pendingLinkAssignmentId, setPendingLinkAssignmentId] = useState(null);
     const [isSubmittingHub, setIsSubmittingHub] = useState(false);
     const [isCustomHubAE, setIsCustomHubAE] = useState(false);
     const [hubFormData, setHubFormData] = useState({
@@ -376,7 +381,7 @@ const CarpenterManagement = () => {
     }, [user?.token, canCrudCarpenterHub, canViewAlerts]);
 
     useEffect(() => {
-        if (!canCrudCarpenterHub && activeTab === 'CARPENTER_HUB') {
+        if (!canCrudCarpenterHub && (activeTab === 'CARPENTER_HUB' || activeTab === 'CARPENTER_PAYMENTS')) {
             setActiveTab('ASSIGN_SITE');
             return;
         }
@@ -384,6 +389,9 @@ const CarpenterManagement = () => {
             fetchSiteAssignments();
         } else if (user?.token && activeTab === 'CARPENTER_HUB' && canCrudCarpenterHub) {
             dispatch(getCarpenterRecords());
+        } else if (user?.token && activeTab === 'CARPENTER_PAYMENTS' && canCrudCarpenterHub) {
+            dispatch(getCarpenterRecords());
+            fetchSiteAssignments();
         }
     }, [activeTab, statusFilter, canCrudCarpenterHub]);
 
@@ -496,7 +504,9 @@ const CarpenterManagement = () => {
 
             setShowAssignModal(false);
             fetchSiteAssignments();
-            dispatch(getCarpenterRecords());
+            if (canCrudCarpenterHub) {
+                dispatch(getCarpenterRecords());
+            }
         } catch (error) {
             console.error('Assignment submit error:', error);
             toast.error(error.response?.data?.message || 'Failed to save carpenter assignment');
@@ -562,18 +572,25 @@ const CarpenterManagement = () => {
     const handleFileChange = (e) => {
         const files = Array.from(e.target.files || []);
         if (files.length === 0) return;
-        const updatedFiles = [...selectedPhotoFiles, ...files].slice(0, 20);
+        const existingServerUrls = previewUrls.filter(u => typeof u === 'string' && !u.startsWith('blob:'));
+        const maxNew = Math.max(0, 20 - existingServerUrls.length);
+        const updatedFiles = [...selectedPhotoFiles, ...files].slice(0, maxNew);
         setSelectedPhotoFiles(updatedFiles);
-        const updatedUrls = updatedFiles.map(f => URL.createObjectURL(f));
-        setPreviewUrls(updatedUrls);
+        const blobUrls = updatedFiles.map(f => URL.createObjectURL(f));
+        setPreviewUrls([...existingServerUrls, ...blobUrls]);
         if (e.target) e.target.value = '';
     };
 
     const handleRemoveSelectedPhoto = (index) => {
-        const updatedFiles = selectedPhotoFiles.filter((_, i) => i !== index);
+        const targetUrl = previewUrls[index];
         const updatedUrls = previewUrls.filter((_, i) => i !== index);
-        setSelectedPhotoFiles(updatedFiles);
         setPreviewUrls(updatedUrls);
+        if (typeof targetUrl === 'string' && targetUrl.startsWith('blob:')) {
+            const blobIndexBefore = previewUrls
+                .slice(0, index)
+                .filter(u => typeof u === 'string' && u.startsWith('blob:')).length;
+            setSelectedPhotoFiles(prev => prev.filter((_, i) => i !== blobIndexBefore));
+        }
     };
 
     const handleDailyLogSubmit = async (e) => {
@@ -639,7 +656,9 @@ const CarpenterManagement = () => {
             setShowDailyLogModal(false);
             setEditingDailyLog(null);
             fetchSiteAssignments();
-            dispatch(getCarpenterRecords());
+            if (canCrudCarpenterHub) {
+                dispatch(getCarpenterRecords());
+            }
             if (canViewAlerts) {
                 fetchRecentWorkLogs();
             }
@@ -667,7 +686,9 @@ const CarpenterManagement = () => {
                 openDetailsModal(activeAssignmentDetails.id);
             }
             fetchSiteAssignments();
-            dispatch(getCarpenterRecords());
+            if (canCrudCarpenterHub) {
+                dispatch(getCarpenterRecords());
+            }
         } catch (error) {
             console.error('Delete work log error:', error);
             toast.error(error.response?.data?.message || 'Failed to delete work log');
@@ -1046,14 +1067,17 @@ const CarpenterManagement = () => {
                 carpenterMap[key].carpenterPhone = a.carpenterPhone;
             }
 
-            const alreadyAdded = carpenterMap[key].sites.some(s => s.assignmentId === a.id || s.recordId === a.carpenterRecordId);
+            const alreadyAdded = carpenterMap[key].sites.some(
+                s => (s.assignmentId && s.assignmentId === a.id) || (a.carpenterRecordId && s.recordId === a.carpenterRecordId)
+            );
             if (!alreadyAdded) {
                 carpenterMap[key].sites.push({
                     id: `assign-${a.id}`,
                     recordId: a.carpenterRecordId || null,
                     assignmentId: a.id,
-                    clientName: a.clientName,
-                    siteName: a.siteName,
+                    clientName: a.clientName || a.siteName,
+                    siteName: a.siteName || a.clientName,
+                    siteAddress: a.siteAddress || a.siteName || '',
                     aeName: a.aeName || '—',
                     workOrderValue: 0,
                     leoSirRate: 0,
@@ -1103,10 +1127,17 @@ const CarpenterManagement = () => {
     const handleOpenRecordAdvance = (siteItem, carpenterName) => {
         const curAdv = Number(siteItem.advance) || 0;
         const curCS = Number(siteItem.cookscapeRate) || 0;
+        const numericRecId = typeof siteItem.recordId === 'number'
+            ? siteItem.recordId
+            : (typeof siteItem.id === 'number' ? siteItem.id : null);
         setAdvancePaymentForm({
-            carpenterRecordId: siteItem.recordId || siteItem.id,
+            carpenterRecordId: numericRecId,
+            assignmentId: siteItem.assignmentId || null,
             carpenterName: carpenterName || siteItem.carpenterName || '',
-            clientSiteName: `${siteItem.clientName || ''} - ${siteItem.siteName || ''}`.trim(),
+            aeName: siteItem.aeName && siteItem.aeName !== '—' ? siteItem.aeName : '',
+            clientName: siteItem.clientName || siteItem.siteName || '',
+            siteName: siteItem.siteAddress || siteItem.siteName || siteItem.clientName || '',
+            clientSiteName: `${siteItem.clientName || ''}${siteItem.siteName && siteItem.siteName !== siteItem.clientName ? ` - ${siteItem.siteName}` : ''}`.trim(),
             currentAdvance: curAdv,
             currentCookscapeRate: curCS,
             additionalPayment: '',
@@ -1126,35 +1157,75 @@ const CarpenterManagement = () => {
         }
 
         const recId = advancePaymentForm.carpenterRecordId;
-        if (!recId) {
-            toast.error('No linked carpenter hub record found for this site.');
+        const assignId = advancePaymentForm.assignmentId;
+        if (!recId && !assignId) {
+            toast.error('Please select a carpenter site to record advance payment.');
             return;
         }
 
         try {
             setIsSubmittingAdvancePayment(true);
-            const targetRec = (carpenterRecords || []).find(r => r.id === recId);
-            const currentAdv = Number(targetRec?.advance) || 0;
-            const newAdv = currentAdv + payNum;
-            const csRate = Number(targetRec?.cookscapeRate) || 0;
-            const newBalance = csRate - newAdv;
             const appendRemark = `[${advancePaymentForm.paymentDate}: Paid ₹${payNum.toLocaleString('en-IN')} via ${advancePaymentForm.paymentMode}${advancePaymentForm.paymentNotes ? ` - ${advancePaymentForm.paymentNotes}` : ''}]`;
-            const updatedRemarks = targetRec?.remarks ? `${targetRec.remarks} | ${appendRemark}` : appendRemark;
 
-            const payload = {
-                ...(targetRec || {}),
-                advance: newAdv,
-                balance: newBalance,
-                remarks: updatedRemarks
-            };
+            const targetRec = recId ? (carpenterRecords || []).find(r => r.id === recId) : null;
 
-            await dispatch(updateCarpenterRecord({ id: recId, data: payload })).unwrap();
+            if (targetRec) {
+                const currentAdv = Number(targetRec.advance) || 0;
+                const newAdv = currentAdv + payNum;
+                const csRate = Number(targetRec.cookscapeRate) || 0;
+                const newBalance = csRate - newAdv;
+                const updatedRemarks = targetRec.remarks ? `${targetRec.remarks} | ${appendRemark}` : appendRemark;
+
+                const payload = {
+                    aeName: targetRec.aeName || '',
+                    clientName: targetRec.clientName || '',
+                    siteName: targetRec.siteName || '',
+                    carpenterName: targetRec.carpenterName || advancePaymentForm.carpenterName,
+                    workOrderValue: Number(targetRec.workOrderValue) || 0,
+                    leoSirRate: Number(targetRec.leoSirRate) || 0,
+                    cookscapeRate: csRate,
+                    advance: newAdv,
+                    balance: newBalance,
+                    status: targetRec.status || 'On process-90%',
+                    remarks: updatedRemarks
+                };
+
+                await dispatch(updateCarpenterRecord({ id: targetRec.id, data: payload })).unwrap();
+            } else {
+                // Site exists only in Assign Site — auto-create Carpenter Hub ledger record and link it!
+                const created = await dispatch(createCarpenterRecord({
+                    aeName: advancePaymentForm.aeName || '',
+                    clientName: advancePaymentForm.clientName || advancePaymentForm.clientSiteName || 'Site Project',
+                    siteName: advancePaymentForm.siteName || advancePaymentForm.clientName || 'Site',
+                    carpenterName: advancePaymentForm.carpenterName || 'Carpenter',
+                    workOrderValue: 0,
+                    leoSirRate: 0,
+                    cookscapeRate: 0,
+                    advance: payNum,
+                    balance: -payNum,
+                    status: 'On process-90%',
+                    remarks: appendRemark
+                })).unwrap();
+
+                if (assignId && created?.id) {
+                    try {
+                        await axios.put(
+                            `${baseUrl}/carpenter-management/assignments/${assignId}`,
+                            { carpenterRecordId: created.id },
+                            authHeaders
+                        );
+                    } catch (linkErr) {
+                        console.warn('Could not link created hub record back to assignment:', linkErr.message);
+                    }
+                }
+            }
+
             toast.success(`Advance payment of ₹${payNum.toLocaleString('en-IN')} recorded for ${advancePaymentForm.carpenterName}!`);
             setShowRecordAdvanceModal(false);
             dispatch(getCarpenterRecords());
             fetchSiteAssignments();
         } catch (err) {
-            toast.error(err || 'Failed to record advance payment');
+            toast.error(typeof err === 'string' ? err : (err?.message || 'Failed to record advance payment'));
         } finally {
             setIsSubmittingAdvancePayment(false);
         }
@@ -1175,6 +1246,7 @@ const CarpenterManagement = () => {
 
     const handleOpenHubAdd = () => {
         setEditingHubRecord(null);
+        setPendingLinkAssignmentId(null);
         setIsCustomHubAE(false);
         setHubFormData({
             aeName: '',
@@ -1193,6 +1265,7 @@ const CarpenterManagement = () => {
 
     const handleOpenHubEdit = (record) => {
         setEditingHubRecord(record);
+        setPendingLinkAssignmentId(null);
         setIsCustomHubAE(false);
         const woVal = record.workOrderValue ?? '';
         const leoVal = record.leoSirRate ?? (woVal ? (Number(woVal) * 0.09) : '');
@@ -1236,14 +1309,27 @@ const CarpenterManagement = () => {
                 await dispatch(updateCarpenterRecord({ id: editingHubRecord.id, data: payload })).unwrap();
                 toast.success('Carpenter Hub record updated successfully');
             } else {
-                await dispatch(createCarpenterRecord(payload)).unwrap();
+                const created = await dispatch(createCarpenterRecord(payload)).unwrap();
+                if (pendingLinkAssignmentId && created?.id) {
+                    try {
+                        await axios.put(
+                            `${baseUrl}/carpenter-management/assignments/${pendingLinkAssignmentId}`,
+                            { carpenterRecordId: created.id },
+                            authHeaders
+                        );
+                    } catch (linkErr) {
+                        console.warn('Could not link hub record to assignment:', linkErr.message);
+                    }
+                }
                 toast.success('Carpenter Hub record created successfully');
             }
             setShowHubModal(false);
             setEditingHubRecord(null);
+            setPendingLinkAssignmentId(null);
             dispatch(getCarpenterRecords());
+            fetchSiteAssignments();
         } catch (err) {
-            toast.error(err || 'Failed to save carpenter record');
+            toast.error(typeof err === 'string' ? err : (err?.message || 'Failed to save carpenter record'));
         } finally {
             setIsSubmittingHub(false);
         }
@@ -2066,6 +2152,7 @@ const CarpenterManagement = () => {
                                                                     onClick={(e) => {
                                                                         e.stopPropagation();
                                                                         setEditingHubRecord(null);
+                                                                        setPendingLinkAssignmentId(item.id);
                                                                         setIsCustomHubAE(false);
                                                                         setHubFormData({
                                                                             aeName: item.aeName || '',
@@ -2073,6 +2160,7 @@ const CarpenterManagement = () => {
                                                                             siteName: item.siteAddress || item.siteName || '',
                                                                             carpenterName: item.carpenterName || '',
                                                                             workOrderValue: '',
+                                                                            leoSirRate: '',
                                                                             cookscapeRate: '',
                                                                             advance: '',
                                                                             remarks: `Linked to Site Assignment #${item.id}`,
@@ -2456,18 +2544,16 @@ const CarpenterManagement = () => {
                                                                 setEditingAssignment(null);
                                                                 setIsCustomAssignAE(false);
                                                                 setAssignForm({
-                                                                    clientProjectName: item.clientName || item.siteName || '',
+                                                                    clientName: item.clientName || item.siteName || '',
                                                                     aeName: item.aeName || '',
                                                                     siteAddress: item.siteName || '',
                                                                     carpenterName: item.carpenterName || '',
                                                                     carpenterPhone: '',
                                                                     startDate: new Date().toISOString().split('T')[0],
-                                                                    targetDate: '',
-                                                                    scopeOfWork: '',
                                                                     initialProgress: 0,
                                                                     status: 'IN_PROGRESS',
-                                                                    remarks: `Linked to Carpenter Hub record #${item.id}`,
-                                                                    carpenterRecordId: item.id
+                                                                    carpenterRecordId: item.id,
+                                                                    workOrderValue: item.workOrderValue || ''
                                                                 });
                                                                 setActiveTab('ASSIGN_SITE');
                                                                 setShowAssignModal(true);
@@ -2704,11 +2790,33 @@ const CarpenterManagement = () => {
                                                                     <MapPin size={12} className="text-slate-400 flex-shrink-0" />
                                                                     <span className="truncate max-w-xs">{site.siteAddress || site.siteName}</span>
                                                                 </div>
-                                                                {site.remarks && (
-                                                                    <div className="text-[11px] text-slate-500 italic mt-0.5 line-clamp-1">
-                                                                        {site.remarks}
-                                                                    </div>
-                                                                )}
+                                                                {site.remarks && (() => {
+                                                                    const parts = site.remarks.split('|').map(p => p.trim()).filter(Boolean);
+                                                                    const paymentLogs = parts.filter(p => p.startsWith('[') && p.includes('Paid'));
+                                                                    const otherNotes = parts.filter(p => !(p.startsWith('[') && p.includes('Paid')));
+                                                                    return (
+                                                                        <div className="mt-1.5 space-y-1">
+                                                                            {paymentLogs.length > 0 && (
+                                                                                <div className="flex flex-wrap gap-1">
+                                                                                    {paymentLogs.map((pLog, idx) => (
+                                                                                        <span
+                                                                                            key={idx}
+                                                                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-300 text-[10px] font-bold text-amber-950"
+                                                                                        >
+                                                                                            <Receipt size={10} className="text-amber-700 flex-shrink-0" />
+                                                                                            <span>{pLog.replace(/^\[|\]$/g, '')}</span>
+                                                                                        </span>
+                                                                                    ))}
+                                                                                </div>
+                                                                            )}
+                                                                            {otherNotes.length > 0 && (
+                                                                                <div className="text-[11px] text-slate-500 italic line-clamp-1">
+                                                                                    {otherNotes.join(' | ')}
+                                                                                </div>
+                                                                            )}
+                                                                        </div>
+                                                                    );
+                                                                })()}
                                                             </td>
                                                             <td className="py-2.5 px-3 font-bold text-slate-900 whitespace-nowrap">
                                                                 {site.aeName ? (
@@ -3917,9 +4025,13 @@ const CarpenterManagement = () => {
                                                 <select
                                                     onChange={(e) => {
                                                         const assignId = parseInt(e.target.value, 10);
-                                                        if (!assignId) return;
+                                                        if (!assignId) {
+                                                            setPendingLinkAssignmentId(null);
+                                                            return;
+                                                        }
                                                         const chosen = assignments.find(a => a.id === assignId);
                                                         if (chosen) {
+                                                            setPendingLinkAssignmentId(chosen.id);
                                                             setHubFormData({
                                                                 ...hubFormData,
                                                                 clientName: chosen.clientName || chosen.siteName || '',
@@ -4512,6 +4624,44 @@ const CarpenterManagement = () => {
                             </div>
 
                             <form onSubmit={handleSaveAdvancePayment} className="p-6 space-y-4">
+                                {carpenterPaymentLedger.length > 0 && (
+                                    <div>
+                                        <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
+                                            Carpenter & Site
+                                        </label>
+                                        <select
+                                            value={advancePaymentForm.carpenterRecordId ? `hub:${advancePaymentForm.carpenterRecordId}` : (advancePaymentForm.assignmentId ? `assign:${advancePaymentForm.assignmentId}` : '')}
+                                            onChange={(e) => {
+                                                const val = e.target.value;
+                                                if (!val) return;
+                                                const [kind, rawId] = val.split(':');
+                                                const idNum = parseInt(rawId, 10);
+                                                for (const c of carpenterPaymentLedger) {
+                                                    const found = c.sites.find(s => kind === 'hub' ? s.recordId === idNum : s.assignmentId === idNum);
+                                                    if (found) {
+                                                        handleOpenRecordAdvance(found, c.carpenterName);
+                                                        break;
+                                                    }
+                                                }
+                                            }}
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-black text-black outline-none focus:bg-white focus:ring-2 focus:ring-amber-500"
+                                        >
+                                            {carpenterPaymentLedger.map(c => (
+                                                <optgroup key={c.carpenterName} label={c.carpenterName}>
+                                                    {c.sites.map(s => {
+                                                        const optVal = s.recordId ? `hub:${s.recordId}` : `assign:${s.assignmentId}`;
+                                                        return (
+                                                            <option key={optVal} value={optVal}>
+                                                                {c.carpenterName} — {s.clientName || s.siteName}
+                                                            </option>
+                                                        );
+                                                    })}
+                                                </optgroup>
+                                            ))}
+                                        </select>
+                                    </div>
+                                )}
+
                                 <div className="p-3.5 bg-slate-50 rounded-2xl border-2 border-slate-200 space-y-1.5 text-xs">
                                     <div className="flex justify-between">
                                         <span className="font-bold text-slate-600">Client / Site:</span>
@@ -4531,8 +4681,8 @@ const CarpenterManagement = () => {
                                     </div>
                                     <div className="flex justify-between pt-1 border-t border-slate-200">
                                         <span className="font-bold text-slate-600">Current Balance:</span>
-                                        <span className="font-mono font-black text-emerald-800">
-                                            ₹{(advancePaymentForm.currentCookscapeRate - advancePaymentForm.currentAdvance).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                                        <span className={`font-mono font-black ${(advancePaymentForm.currentCookscapeRate - advancePaymentForm.currentAdvance) < 0 ? 'text-rose-700' : 'text-emerald-800'}`}>
+                                            {formatCurrency(advancePaymentForm.currentCookscapeRate - advancePaymentForm.currentAdvance)}
                                         </span>
                                     </div>
                                 </div>
@@ -4551,14 +4701,26 @@ const CarpenterManagement = () => {
                                         onChange={(e) => setAdvancePaymentForm({ ...advancePaymentForm, additionalPayment: e.target.value })}
                                         className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-sm font-mono font-black text-black outline-none focus:bg-white focus:ring-2 focus:ring-amber-500"
                                     />
-                                    {advancePaymentForm.additionalPayment && Number(advancePaymentForm.additionalPayment) > 0 && (
-                                        <div className="mt-2 p-2.5 bg-amber-50 rounded-xl border border-amber-300 text-xs flex justify-between items-center font-bold">
-                                            <span className="text-amber-950">New Total Advance:</span>
-                                            <span className="font-mono font-black text-amber-900">
-                                                ₹{(advancePaymentForm.currentAdvance + (Number(advancePaymentForm.additionalPayment) || 0)).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
-                                            </span>
-                                        </div>
-                                    )}
+                                    {advancePaymentForm.additionalPayment && Number(advancePaymentForm.additionalPayment) > 0 && (() => {
+                                        const nextAdv = advancePaymentForm.currentAdvance + (Number(advancePaymentForm.additionalPayment) || 0);
+                                        const nextBal = advancePaymentForm.currentCookscapeRate - nextAdv;
+                                        return (
+                                            <div className="mt-2 p-2.5 bg-amber-50 rounded-xl border border-amber-300 text-xs space-y-1 font-bold">
+                                                <div className="flex justify-between items-center">
+                                                    <span className="text-amber-950">New Total Advance:</span>
+                                                    <span className="font-mono font-black text-amber-900">
+                                                        {formatCurrency(nextAdv)}
+                                                    </span>
+                                                </div>
+                                                <div className="flex justify-between items-center pt-1 border-t border-amber-200">
+                                                    <span className="text-amber-950">New Balance (CS − Adv):</span>
+                                                    <span className={`font-mono font-black ${nextBal < 0 ? 'text-rose-700' : 'text-emerald-800'}`}>
+                                                        {formatCurrency(nextBal)}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        );
+                                    })()}
                                 </div>
 
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

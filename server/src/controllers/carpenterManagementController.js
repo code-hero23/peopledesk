@@ -382,10 +382,52 @@ const updateAssignment = async (req, res) => {
         const finalTarget = targetDate ? new Date(targetDate) : cur.targetDate;
         const finalScope = scopeOfWork !== undefined ? scopeOfWork : cur.scopeOfWork;
         const finalRemarks = remarks !== undefined ? remarks : cur.remarks;
-        const finalRecordId = carpenterRecordId !== undefined ? (carpenterRecordId ? parseInt(carpenterRecordId, 10) : null) : cur.carpenterRecordId;
+        let finalRecordId = carpenterRecordId !== undefined ? (carpenterRecordId ? parseInt(carpenterRecordId, 10) : null) : cur.carpenterRecordId;
         let finalStatus = status !== undefined ? status : cur.status;
         let finalProg = progressPercentage !== undefined ? parseInt(progressPercentage, 10) : cur.progressPercentage;
         finalProg = Math.min(100, Math.max(0, isNaN(finalProg) ? 0 : finalProg));
+
+        // If Admin/COO provided a workOrderValue during edit, sync or auto-create linked Carpenter Hub record
+        const rawWO = req.body.workOrderValue;
+        if (canManageFinancials(req.user) && rawWO !== undefined && rawWO !== null && rawWO !== '') {
+            const valNum = parseFloat(String(rawWO).replace(/[^0-9.-]/g, ''));
+            if (!isNaN(valNum) && valNum > 0) {
+                try {
+                    const leo = valNum * 0.09;
+                    if (!finalRecordId) {
+                        const hubRec = await prisma.carpenterRecord.create({
+                            data: {
+                                aeName: finalAEName || '',
+                                clientName: finalClient || finalSite,
+                                siteName: finalAddress || finalSite,
+                                carpenterName: finalCarpenter || '',
+                                workOrderValue: valNum,
+                                leoSirRate: leo,
+                                cookscapeRate: leo,
+                                advance: 0,
+                                balance: leo,
+                                status: finalProg >= 100 ? 'Completed' : (finalProg >= 85 ? 'On process-90%' : (finalProg >= 40 ? 'On process-50%' : 'Pending')),
+                                remarks: finalRemarks || 'Auto-created from Site Assignment'
+                            }
+                        });
+                        finalRecordId = hubRec.id;
+                    } else {
+                        const existingHub = await prisma.carpenterRecord.findUnique({ where: { id: finalRecordId } });
+                        if (existingHub && Number(existingHub.workOrderValue) !== valNum) {
+                            await prisma.carpenterRecord.update({
+                                where: { id: finalRecordId },
+                                data: {
+                                    workOrderValue: valNum,
+                                    leoSirRate: leo
+                                }
+                            });
+                        }
+                    }
+                } catch (hErr) {
+                    console.warn('Sync Hub record on assignment update failed:', hErr.message);
+                }
+            }
+        }
 
         let finalCompleted = completedDate ? new Date(completedDate) : cur.completedDate;
         if (finalProg >= 100 && finalStatus !== 'COMPLETED') {
@@ -589,11 +631,21 @@ const addDailyWorkLog = async (req, res) => {
             }
 
             try {
+                const existingHub = await prisma.carpenterRecord.findUnique({ where: { id: parseInt(hubRecordId, 10) } });
+                const paymentEntries = (existingHub?.remarks || '')
+                    .split('|')
+                    .map(s => s.trim())
+                    .filter(s => s.startsWith('[') && s.includes('Paid'));
+                const workNote = `Work update (${parsedProg}%): ${finalWorkDone.substring(0, 150)}`;
+                const preservedRemarks = paymentEntries.length > 0
+                    ? `${paymentEntries.join(' | ')} | ${workNote}`
+                    : workNote;
+
                 await prisma.carpenterRecord.update({
                     where: { id: parseInt(hubRecordId, 10) },
                     data: {
                         status: hubStatus,
-                        remarks: `Work update (${parsedProg}%): ${finalWorkDone.substring(0, 150)}`
+                        remarks: preservedRemarks
                     }
                 });
             } catch (hErr) {
@@ -758,11 +810,21 @@ const updateDailyWorkLog = async (req, res) => {
             else if (newOverallProg > 0) hubStatus = 'Pending';
 
             try {
+                const existingHub = await prisma.carpenterRecord.findUnique({ where: { id: parseInt(hubRecordId, 10) } });
+                const paymentEntries = (existingHub?.remarks || '')
+                    .split('|')
+                    .map(s => s.trim())
+                    .filter(s => s.startsWith('[') && s.includes('Paid'));
+                const workNote = `Work updated (${newOverallProg}%): ${finalWorkDone.substring(0, 150)}`;
+                const preservedRemarks = paymentEntries.length > 0
+                    ? `${paymentEntries.join(' | ')} | ${workNote}`
+                    : workNote;
+
                 await prisma.carpenterRecord.update({
                     where: { id: parseInt(hubRecordId, 10) },
                     data: {
                         status: hubStatus,
-                        remarks: `Work updated (${newOverallProg}%): ${finalWorkDone.substring(0, 150)}`
+                        remarks: preservedRemarks
                     }
                 });
             } catch (hErr) {
