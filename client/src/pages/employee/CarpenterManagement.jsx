@@ -675,7 +675,10 @@ const CarpenterManagement = () => {
     };
 
     // Carpenter Handover & Transition Handlers
-    const handleOpenChangeCarpenterModal = () => {
+    const handleOpenChangeCarpenterModal = (assignment = null) => {
+        if (assignment && assignment.id) {
+            setActiveAssignmentDetails(assignment);
+        }
         setChangeCarpenterForm({
             newCarpenterName: '',
             newCarpenterPhone: '',
@@ -685,8 +688,14 @@ const CarpenterManagement = () => {
         setShowChangeCarpenterModal(true);
     };
 
+    const handleOpenChangeCarpenter = handleOpenChangeCarpenterModal;
+
     const handleChangeCarpenterSubmit = async (e) => {
         e.preventDefault();
+        if (!activeAssignmentDetails?.id) {
+            toast.error('No site assignment selected');
+            return;
+        }
         const name = changeCarpenterForm.newCarpenterName.trim();
         const phone = changeCarpenterForm.newCarpenterPhone.trim().replace(/\D/g, '');
         if (!name) {
@@ -700,20 +709,45 @@ const CarpenterManagement = () => {
 
         setIsSubmittingCarpenterChange(true);
         try {
-            const res = await axios.post(
-                `${baseUrl}/carpenter-management/assignments/${activeAssignmentDetails.id}/change-carpenter`,
-                {
-                    newCarpenterName: name,
-                    newCarpenterPhone: phone,
-                    handoverDate: changeCarpenterForm.handoverDate,
-                    handoverReason: changeCarpenterForm.handoverReason.trim() || 'Site carpenter handover'
-                },
-                authHeaders
-            );
-            toast.success(res.data?.message || 'Carpenter changed successfully!');
+            let successMsg = 'Carpenter changed successfully!';
+            try {
+                const res = await axios.post(
+                    `${baseUrl}/carpenter-management/assignments/${activeAssignmentDetails.id}/change-carpenter`,
+                    {
+                        newCarpenterName: name,
+                        newCarpenterPhone: phone,
+                        handoverDate: changeCarpenterForm.handoverDate,
+                        handoverReason: changeCarpenterForm.handoverReason.trim() || 'Site carpenter handover'
+                    },
+                    authHeaders
+                );
+                if (res.data?.message) successMsg = res.data.message;
+            } catch (postErr) {
+                // Fallback to PUT /assignments/:id if the live backend hasn't reloaded /change-carpenter route yet
+                if (postErr.response?.status === 404) {
+                    await axios.put(
+                        `${baseUrl}/carpenter-management/assignments/${activeAssignmentDetails.id}`,
+                        {
+                            carpenterName: name,
+                            carpenterPhone: phone,
+                            handoverReason: changeCarpenterForm.handoverReason.trim() || 'Site carpenter handover'
+                        },
+                        authHeaders
+                    );
+                    successMsg = `Carpenter updated to ${name}!`;
+                } else {
+                    throw postErr;
+                }
+            }
+            toast.success(successMsg);
             setShowChangeCarpenterModal(false);
-            openDetailsModal(activeAssignmentDetails.id);
+            if (showDetailsModal) {
+                openDetailsModal(activeAssignmentDetails.id);
+            }
             fetchSiteAssignments();
+            if (canCrudCarpenterHub) {
+                dispatch(getCarpenterRecords());
+            }
         } catch (error) {
             console.error('Change carpenter error:', error);
             toast.error(error.response?.data?.message || 'Failed to change carpenter');
@@ -3445,7 +3479,7 @@ const CarpenterManagement = () => {
                                                 {canManage && (
                                                     <button
                                                         type="button"
-                                                        onClick={handleOpenChangeCarpenterModal}
+                                                        onClick={() => handleOpenChangeCarpenterModal(activeAssignmentDetails)}
                                                         className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-xl text-xs font-bold shadow-xs transition-colors self-start sm:self-auto"
                                                         title="Handover or replace carpenter on site"
                                                     >
