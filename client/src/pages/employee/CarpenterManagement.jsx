@@ -244,6 +244,19 @@ const CarpenterManagement = () => {
 
     // Modal: Add / Edit Carpenter Hub Record
     const [showHubModal, setShowHubModal] = useState(false);
+    const [selectedHubIds, setSelectedHubIds] = useState([]);
+    const [isBulkDeletingHub, setIsBulkDeletingHub] = useState(false);
+    const [adjustments, setAdjustments] = useState([]);
+    const [adjustmentsLoading, setAdjustmentsLoading] = useState(false);
+    const [showAdjustmentModal, setShowAdjustmentModal] = useState(false);
+    const [isSubmittingAdjustment, setIsSubmittingAdjustment] = useState(false);
+    const [adjustmentForm, setAdjustmentForm] = useState({
+        carpenterRecordId: '',
+        type: 'ADDITIONAL',
+        employeeCount: '1',
+        reason: '',
+        amount: ''
+    });
     const [editingHubRecord, setEditingHubRecord] = useState(null);
     const [pendingLinkAssignmentId, setPendingLinkAssignmentId] = useState(null);
     const [isSubmittingHub, setIsSubmittingHub] = useState(false);
@@ -383,7 +396,7 @@ const CarpenterManagement = () => {
     }, [user?.token, canCrudCarpenterHub, canViewAlerts]);
 
     useEffect(() => {
-        if (!canCrudCarpenterHub && (activeTab === 'CARPENTER_HUB' || activeTab === 'CARPENTER_PAYMENTS')) {
+        if (!canCrudCarpenterHub && (activeTab === 'CARPENTER_HUB' || activeTab === 'CARPENTER_PAYMENTS' || activeTab === 'ADDITIONAL_REWORK')) {
             setActiveTab('ASSIGN_SITE');
             return;
         }
@@ -394,6 +407,9 @@ const CarpenterManagement = () => {
         } else if (user?.token && activeTab === 'CARPENTER_PAYMENTS' && canCrudCarpenterHub) {
             dispatch(getCarpenterRecords());
             fetchSiteAssignments();
+        } else if (user?.token && activeTab === 'ADDITIONAL_REWORK' && canCrudCarpenterHub) {
+            dispatch(getCarpenterRecords());
+            fetchAdjustments();
         }
     }, [activeTab, statusFilter, canCrudCarpenterHub]);
 
@@ -1250,6 +1266,85 @@ const CarpenterManagement = () => {
         return { leo, bal };
     }, [hubFormData.workOrderValue, hubFormData.cookscapeRate, hubFormData.additionalWorkPayment, hubFormData.reworkPayment, hubFormData.advance, hubFormData.leoSirRate]);
 
+    const fetchAdjustments = async () => {
+        try {
+            setAdjustmentsLoading(true);
+            const res = await axios.get(`${baseUrl}/carpenter/adjustments`, authHeaders);
+            setAdjustments(res.data || []);
+        } catch (err) {
+            console.error('Failed to fetch adjustments:', err);
+        } finally {
+            setAdjustmentsLoading(false);
+        }
+    };
+
+    const handleAdjustmentSubmit = async (e) => {
+        e.preventDefault();
+        try {
+            setIsSubmittingAdjustment(true);
+            await axios.post(`${baseUrl}/carpenter/adjustments`, adjustmentForm, authHeaders);
+            toast.success(`${adjustmentForm.type === 'ADDITIONAL' ? 'Additional Work' : 'Rework'} entry saved`);
+            setShowAdjustmentModal(false);
+            setAdjustmentForm({
+                carpenterRecordId: '',
+                type: 'ADDITIONAL',
+                employeeCount: '1',
+                reason: '',
+                amount: ''
+            });
+            fetchAdjustments();
+            dispatch(getCarpenterRecords());
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to save adjustment');
+        } finally {
+            setIsSubmittingAdjustment(false);
+        }
+    };
+
+    const handleDeleteAdjustment = async (id) => {
+        if (!window.confirm('Delete this adjustment entry? The site balance will be recalculated.')) return;
+        try {
+            await axios.delete(`${baseUrl}/carpenter/adjustments/${id}`, authHeaders);
+            toast.success('Adjustment deleted');
+            fetchAdjustments();
+            dispatch(getCarpenterRecords());
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to delete adjustment');
+        }
+    };
+
+    const handleToggleHubSelect = (id) => {
+        setSelectedHubIds((prev) =>
+            prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+        );
+    };
+
+    const handleToggleHubSelectAll = () => {
+        if (selectedHubIds.length === filteredHubRecords.length && filteredHubRecords.length > 0) {
+            setSelectedHubIds([]);
+        } else {
+            setSelectedHubIds(filteredHubRecords.map((r) => r.id));
+        }
+    };
+
+    const handleBulkDeleteHub = async () => {
+        if (selectedHubIds.length === 0) return;
+        if (!window.confirm(`Are you sure you want to delete ${selectedHubIds.length} selected Carpenter Hub record(s)?`)) {
+            return;
+        }
+        try {
+            setIsBulkDeletingHub(true);
+            await axios.post(`${baseUrl}/carpenter/bulk-delete`, { ids: selectedHubIds }, authHeaders);
+            toast.success(`${selectedHubIds.length} record(s) deleted successfully`);
+            setSelectedHubIds([]);
+            dispatch(fetchCarpenterRecords());
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Bulk delete failed');
+        } finally {
+            setIsBulkDeletingHub(false);
+        }
+    };
+
     const handleOpenHubAdd = () => {
         setEditingHubRecord(null);
         setPendingLinkAssignmentId(null);
@@ -1637,8 +1732,11 @@ const CarpenterManagement = () => {
                     <button
                         type="button"
                         onClick={() => {
-                            if (activeTab === 'ASSIGN_SITE') fetchSiteAssignments();
-                            else if (canCrudCarpenterHub) dispatch(getCarpenterRecords());
+                            fetchSiteAssignments();
+                            if (canCrudCarpenterHub) {
+                                dispatch(getCarpenterRecords());
+                                fetchAdjustments();
+                            }
                             fetchSystemProjects();
                         }}
                         title="Refresh Data"
@@ -1927,6 +2025,25 @@ const CarpenterManagement = () => {
                         </span>
                     </button>
                 )}
+                {canCrudCarpenterHub && (
+                    <button
+                        type="button"
+                        onClick={() => setActiveTab('ADDITIONAL_REWORK')}
+                        className={`flex items-center gap-2.5 px-5 py-2.5 rounded-xl font-black text-xs uppercase tracking-wider transition-all ${
+                            activeTab === 'ADDITIONAL_REWORK'
+                                ? 'bg-amber-600 text-white shadow-md shadow-amber-500/20'
+                                : 'bg-white text-slate-800 hover:bg-slate-100 border-2 border-slate-300 shadow-xs'
+                        }`}
+                    >
+                        <Plus size={15} />
+                        <span>Additional & Rework</span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                            activeTab === 'ADDITIONAL_REWORK' ? 'bg-amber-700/60 text-white' : 'bg-slate-200 text-slate-900'
+                        }`}>
+                            {adjustments.length}
+                        </span>
+                    </button>
+                )}
             </div>
 
             {/* ========================================================= */}
@@ -1994,6 +2111,17 @@ const CarpenterManagement = () => {
                             <table className="w-full text-left border-collapse text-xs sm:text-sm">
                                 <thead className="bg-slate-100 border-b-2 border-slate-300 text-slate-950 uppercase tracking-wider text-xs font-black select-none">
                                     <tr>
+                                        {canCrudCarpenterHub && (
+                                            <th className="py-2.5 px-3 w-10 text-center">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={filteredHubRecords.length > 0 && selectedHubIds.length === filteredHubRecords.length}
+                                                    onChange={handleToggleHubSelectAll}
+                                                    className="w-4 h-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500 cursor-pointer"
+                                                    title="Select all"
+                                                />
+                                            </th>
+                                        )}
                                         <th className="py-2.5 px-3 w-12 text-center">#</th>
                                         <th className="py-2.5 px-3 min-w-[220px]">Client & Site Location</th>
                                         <th className="py-2.5 px-3 min-w-[190px]">Assigned Carpenter</th>
@@ -2362,6 +2490,20 @@ const CarpenterManagement = () => {
                                 ))}
                             </select>
 
+                            {/* Bulk Delete Selected */}
+                            {canCrudCarpenterHub && selectedHubIds.length > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={handleBulkDeleteHub}
+                                    disabled={isBulkDeletingHub}
+                                    className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs sm:text-sm font-black transition-all shadow-sm disabled:opacity-50"
+                                    title="Delete selected records"
+                                >
+                                    <Trash2 size={15} />
+                                    <span>{isBulkDeletingHub ? 'Deleting...' : `Delete Selected (${selectedHubIds.length})`}</span>
+                                </button>
+                            )}
+
                             {/* Export to Excel */}
                             <button
                                 type="button"
@@ -2382,6 +2524,17 @@ const CarpenterManagement = () => {
                             <table className="w-full text-left border-collapse text-sm sm:text-base">
                                 <thead className="bg-slate-100 border-b-2 border-slate-300 text-slate-950 uppercase tracking-wider text-xs sm:text-sm font-black select-none">
                                     <tr>
+                                        {canCrudCarpenterHub && (
+                                            <th className="py-2.5 px-3 w-10 text-center">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={filteredHubRecords.length > 0 && selectedHubIds.length === filteredHubRecords.length}
+                                                    onChange={handleToggleHubSelectAll}
+                                                    className="w-4 h-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500 cursor-pointer"
+                                                    title="Select all"
+                                                />
+                                            </th>
+                                        )}
                                         <th className="py-2.5 px-3 w-12 text-center">#</th>
                                         <th className="py-2.5 px-3 min-w-[130px]">AE NAME</th>
                                         <th className="py-2.5 px-3 min-w-[180px]">Client Name</th>
@@ -2424,9 +2577,22 @@ const CarpenterManagement = () => {
                                                         handleOpenHubEdit(item);
                                                     }
                                                 }}
-                                                className="hover:bg-amber-100/60 transition-colors border-b border-slate-200 cursor-pointer"
+                                                className={`hover:bg-amber-100/60 transition-colors border-b border-slate-200 cursor-pointer ${selectedHubIds.includes(item.id) ? 'bg-amber-50/80' : ''}`}
                                                 title="Click anywhere on row to view site details & logs"
                                             >
+                                                {canCrudCarpenterHub && (
+                                                    <td
+                                                        className="py-2.5 px-3 text-center"
+                                                        onClick={(e) => e.stopPropagation()}
+                                                    >
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={selectedHubIds.includes(item.id)}
+                                                            onChange={() => handleToggleHubSelect(item.id)}
+                                                            className="w-4 h-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500 cursor-pointer"
+                                                        />
+                                                    </td>
+                                                )}
                                                 <td className="py-2.5 px-3 text-center text-slate-800 font-mono font-black text-sm">
                                                     {index + 1}
                                                 </td>
@@ -2907,20 +3073,20 @@ const CarpenterManagement = () => {
             {/* ========================================================= */}
             <AnimatePresence>
                 {showAssignModal && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
+                    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
                         <motion.div
                             initial={{ opacity: 0, scale: 0.95 }}
                             animate={{ opacity: 1, scale: 1 }}
                             exit={{ opacity: 0, scale: 0.95 }}
-                            className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-lg overflow-hidden my-8"
+                            className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-100 w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden"
                         >
-                            <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between bg-amber-50/40">
+                            <div className="px-4 py-3.5 sm:px-6 sm:py-5 border-b border-slate-100 flex items-center justify-between bg-amber-50/40 shrink-0">
                                 <div className="flex items-center gap-2.5">
                                     <div className="w-9 h-9 rounded-xl bg-amber-600 text-white flex items-center justify-center shadow-md shadow-amber-500/20">
                                         <HardHat size={18} />
                                     </div>
                                     <div>
-                                        <h3 className="font-black text-slate-800 text-base">
+                                        <h3 className="font-black text-slate-800 text-sm sm:text-base">
                                             {editingAssignment ? 'Edit Carpenter Assignment' : 'Assign Carpenter to Site'}
                                         </h3>
                                         <p className="text-xs text-slate-400">Vendor Management project assignment</p>
@@ -2935,84 +3101,7 @@ const CarpenterManagement = () => {
                                 </button>
                             </div>
 
-                            <form onSubmit={handleAssignSubmit} className="p-6 space-y-4">
-                                {!editingAssignment && (
-                                    <div className="space-y-2">
-                                        {carpenterRecords && carpenterRecords.length > 0 && (
-                                            <div className="p-2.5 bg-amber-50/70 rounded-2xl border border-amber-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                                                <div className="flex items-center gap-1.5 flex-shrink-0">
-                                                    <Link2 size={14} className="text-amber-700" />
-                                                    <span className="text-[10px] font-black uppercase text-amber-900">Auto-fill from Hub:</span>
-                                                </div>
-                                                <select
-                                                    onChange={(e) => {
-                                                        const hubId = parseInt(e.target.value, 10);
-                                                        if (!hubId) return;
-                                                        const chosen = carpenterRecords.find(r => r.id === hubId);
-                                                        if (chosen) {
-                                                            setAssignForm({
-                                                                ...assignForm,
-                                                                clientName: chosen.clientName || chosen.siteName || '',
-                                                                siteAddress: chosen.siteName || assignForm.siteAddress || '',
-                                                                aeName: chosen.aeName || assignForm.aeName || '',
-                                                                carpenterName: chosen.carpenterName || assignForm.carpenterName || '',
-                                                                carpenterRecordId: chosen.id
-                                                            });
-                                                        }
-                                                    }}
-                                                    defaultValue=""
-                                                    className="w-full sm:w-auto flex-1 px-2.5 py-1.5 bg-white border border-amber-200 rounded-xl text-xs font-semibold text-slate-700 outline-none"
-                                                >
-                                                    <option value="">-- Choose Carpenter Hub Project --</option>
-                                                    {carpenterRecords.map(r => (
-                                                        <option key={r.id} value={r.id}>
-                                                            {r.clientName} - {r.siteName} ({r.carpenterName} • AE: {r.aeName || 'N/A'})
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                            </div>
-                                        )}
-
-                                        {systemProjects && systemProjects.length > 0 && (
-                                            <div className="p-2.5 bg-blue-50/70 rounded-2xl border border-blue-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                                                <div className="flex items-center gap-1.5 flex-shrink-0">
-                                                    <Building2 size={14} className="text-blue-700" />
-                                                    <span className="text-[10px] font-black uppercase text-blue-900">Auto-fill from Projects:</span>
-                                                </div>
-                                                <select
-                                                    onChange={(e) => {
-                                                        const projId = parseInt(e.target.value, 10);
-                                                        if (!projId) return;
-                                                        const chosen = systemProjects.find(p => p.id === projId);
-                                                        if (chosen) {
-                                                            const name = chosen.clientName || chosen.name || '';
-                                                            const matchedHub = carpenterRecords.find(r =>
-                                                                (r.clientName && r.clientName.toLowerCase() === name.toLowerCase()) ||
-                                                                (r.siteName && r.siteName.toLowerCase() === (chosen.name || '').toLowerCase())
-                                                            );
-                                                            setAssignForm({
-                                                                ...assignForm,
-                                                                clientName: name,
-                                                                siteAddress: chosen.location || chosen.name || assignForm.siteAddress || '',
-                                                                aeName: chosen.manager?.name || assignForm.aeName || '',
-                                                                carpenterRecordId: matchedHub ? matchedHub.id : assignForm.carpenterRecordId
-                                                            });
-                                                        }
-                                                    }}
-                                                    defaultValue=""
-                                                    className="w-full sm:w-auto flex-1 px-2.5 py-1.5 bg-white border border-blue-200 rounded-xl text-xs font-semibold text-slate-700 outline-none"
-                                                >
-                                                    <option value="">-- Choose System Project --</option>
-                                                    {systemProjects.map(p => (
-                                                        <option key={p.id} value={p.id}>
-                                                            {p.clientName ? `${p.clientName} - ` : ''}{p.name} {p.projectValue ? `(₹${p.projectValue})` : ''} • AE: {p.manager?.name || 'N/A'}
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                            </div>
-                                        )}
-                                    </div>
-                                )}
+                            <form onSubmit={handleAssignSubmit} className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1">
 
                                 <div>
                                     <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
@@ -4010,21 +4099,213 @@ const CarpenterManagement = () => {
             {/* MODAL 4: ADD / EDIT CARPENTER HUB RECORD                  */}
             {/* ========================================================= */}
             <AnimatePresence>
-                {showHubModal && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
+                {activeTab === 'ADDITIONAL_REWORK' && canCrudCarpenterHub && (
+                    <div className="space-y-4">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border-2 border-slate-200 shadow-xs">
+                            <div>
+                                <h2 className="text-base sm:text-lg font-black text-slate-900">Additional Work & Rework Log</h2>
+                                <p className="text-xs text-slate-500 font-medium">Track extra employee count for additional work and reasons for rework deductions. Totals sync automatically to Carpenter Hub.</p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setShowAdjustmentModal(true)}
+                                className="inline-flex items-center gap-2 px-4 py-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs sm:text-sm font-black shadow-sm transition-all shrink-0"
+                            >
+                                <Plus size={16} />
+                                <span>Add Additional / Rework</span>
+                            </button>
+                        </div>
+
+                        <div className="bg-white rounded-2xl border-2 border-slate-300 shadow-md overflow-hidden">
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left border-collapse text-sm">
+                                    <thead className="bg-slate-100 border-b-2 border-slate-300 text-slate-950 uppercase tracking-wider text-xs font-black">
+                                        <tr>
+                                            <th className="py-3 px-4">Type</th>
+                                            <th className="py-3 px-4">Client / Site</th>
+                                            <th className="py-3 px-4">Carpenter</th>
+                                            <th className="py-3 px-4 text-center">Employees</th>
+                                            <th className="py-3 px-4">Reason / Description</th>
+                                            <th className="py-3 px-4 text-right">Amount (₹)</th>
+                                            <th className="py-3 px-4 text-right">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-200">
+                                        {adjustmentsLoading ? (
+                                            <tr>
+                                                <td colSpan={7} className="py-8 text-center text-slate-500 font-bold">Loading adjustments...</td>
+                                            </tr>
+                                        ) : adjustments.length === 0 ? (
+                                            <tr>
+                                                <td colSpan={7} className="py-8 text-center text-slate-500 font-bold">No additional work or rework entries yet.</td>
+                                            </tr>
+                                        ) : (
+                                            adjustments.map((adj) => (
+                                                <tr key={adj.id} className="hover:bg-slate-50">
+                                                    <td className="py-3 px-4">
+                                                        <span className={`px-2.5 py-1 rounded-lg text-xs font-black uppercase ${adj.type === 'ADDITIONAL' ? 'bg-emerald-100 text-emerald-900' : 'bg-rose-100 text-rose-900'}`}>
+                                                            {adj.type === 'ADDITIONAL' ? 'Additional Work (+)' : 'Rework (−)'}
+                                                        </span>
+                                                    </td>
+                                                    <td className="py-3 px-4 font-bold text-slate-900">
+                                                        {adj.carpenterRecord?.clientName} — {adj.carpenterRecord?.siteName}
+                                                    </td>
+                                                    <td className="py-3 px-4 font-bold text-slate-700">
+                                                        {adj.carpenterRecord?.carpenterName}
+                                                    </td>
+                                                    <td className="py-3 px-4 text-center font-mono font-black">
+                                                        {adj.type === 'ADDITIONAL' ? adj.employeeCount : '—'}
+                                                    </td>
+                                                    <td className="py-3 px-4 text-slate-700 font-medium">
+                                                        {adj.reason || '—'}
+                                                    </td>
+                                                    <td className={`py-3 px-4 text-right font-mono font-black ${adj.type === 'ADDITIONAL' ? 'text-emerald-700' : 'text-rose-700'}`}>
+                                                        {adj.type === 'ADDITIONAL' ? `+${formatCurrency(adj.amount)}` : `−${formatCurrency(adj.amount)}`}
+                                                    </td>
+                                                    <td className="py-3 px-4 text-right">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleDeleteAdjustment(adj.id)}
+                                                            className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                                                            title="Delete entry"
+                                                        >
+                                                            <Trash2 size={15} />
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            ))
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                )}
+
+                {showAdjustmentModal && (
+                    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
                         <motion.div
                             initial={{ opacity: 0, scale: 0.95 }}
                             animate={{ opacity: 1, scale: 1 }}
                             exit={{ opacity: 0, scale: 0.95 }}
-                            className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-xl overflow-hidden my-8"
+                            className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-100 w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden"
                         >
-                            <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-amber-500 to-orange-500 text-white">
+                            <div className="px-4 py-3.5 sm:px-6 sm:py-5 border-b border-slate-100 flex items-center justify-between bg-amber-50/60 shrink-0">
+                                <div>
+                                    <h3 className="font-black text-slate-900 text-sm sm:text-base">Log Additional Work / Rework</h3>
+                                    <p className="text-xs text-slate-500">Automatically updates Carpenter Hub balance</p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowAdjustmentModal(false)}
+                                    className="p-2 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100"
+                                >
+                                    <X size={18} />
+                                </button>
+                            </div>
+                            <form onSubmit={handleAdjustmentSubmit} className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1">
+                                <div>
+                                    <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">Type *</label>
+                                    <select
+                                        value={adjustmentForm.type}
+                                        onChange={(e) => setAdjustmentForm({ ...adjustmentForm, type: e.target.value })}
+                                        className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-slate-900 outline-none"
+                                    >
+                                        <option value="ADDITIONAL">Additional Work (+)</option>
+                                        <option value="REWORK">Rework Deduction (−)</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">Site / Carpenter *</label>
+                                    <select
+                                        required
+                                        value={adjustmentForm.carpenterRecordId}
+                                        onChange={(e) => setAdjustmentForm({ ...adjustmentForm, carpenterRecordId: e.target.value })}
+                                        className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-slate-900 outline-none"
+                                    >
+                                        <option value="">-- Select Site & Carpenter --</option>
+                                        {(carpenterRecords || []).map((r) => (
+                                            <option key={r.id} value={r.id}>
+                                                {r.clientName} - {r.siteName} ({r.carpenterName})
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                                {adjustmentForm.type === 'ADDITIONAL' && (
+                                    <div>
+                                        <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">No. of Employees *</label>
+                                        <input
+                                            type="number"
+                                            min="1"
+                                            required
+                                            value={adjustmentForm.employeeCount}
+                                            onChange={(e) => setAdjustmentForm({ ...adjustmentForm, employeeCount: e.target.value })}
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-mono font-black outline-none"
+                                        />
+                                    </div>
+                                )}
+                                <div>
+                                    <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
+                                        {adjustmentForm.type === 'ADDITIONAL' ? 'Work Description *' : 'Rework Reason *'}
+                                    </label>
+                                    <input
+                                        type="text"
+                                        required
+                                        value={adjustmentForm.reason}
+                                        onChange={(e) => setAdjustmentForm({ ...adjustmentForm, reason: e.target.value })}
+                                        placeholder={adjustmentForm.type === 'ADDITIONAL' ? 'e.g. Extra loft & wardrobe framing' : 'e.g. Wrong shutter alignment'}
+                                        className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-semibold outline-none"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">Amount (₹) *</label>
+                                    <input
+                                        type="number"
+                                        step="0.01"
+                                        min="1"
+                                        required
+                                        value={adjustmentForm.amount}
+                                        onChange={(e) => setAdjustmentForm({ ...adjustmentForm, amount: e.target.value })}
+                                        placeholder="e.g. 5000"
+                                        className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-mono font-black outline-none"
+                                    />
+                                </div>
+                                <div className="flex justify-end gap-2 pt-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowAdjustmentModal(false)}
+                                        className="px-4 py-2.5 rounded-xl border-2 border-slate-200 text-xs sm:text-sm font-bold text-slate-700 hover:bg-slate-50"
+                                    >
+                                        Cancel
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        disabled={isSubmittingAdjustment}
+                                        className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-black shadow-sm disabled:opacity-50"
+                                    >
+                                        {isSubmittingAdjustment ? 'Saving...' : 'Save Entry'}
+                                    </button>
+                                </div>
+                            </form>
+                        </motion.div>
+                    </div>
+                )}
+
+                {showHubModal && (
+                    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
+                        <motion.div
+                            initial={{ opacity: 0, scale: 0.95 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            exit={{ opacity: 0, scale: 0.95 }}
+                            className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-100 w-full max-w-xl max-h-[92vh] flex flex-col overflow-hidden"
+                        >
+                            <div className="px-4 py-3.5 sm:px-6 sm:py-5 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-amber-500 to-orange-500 text-white shrink-0">
                                 <div className="flex items-center gap-2.5">
                                     <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center">
                                         <Wallet size={18} />
                                     </div>
                                     <div>
-                                        <h3 className="font-black text-base">
+                                        <h3 className="font-black text-sm sm:text-base">
                                             {editingHubRecord ? 'Edit Carpenter Record' : 'Add Carpenter Hub Record'}
                                         </h3>
                                         <p className="text-xs text-amber-100">Work order, rates & advances ledger</p>
@@ -4039,86 +4320,7 @@ const CarpenterManagement = () => {
                                 </button>
                             </div>
 
-                            <form onSubmit={handleHubSubmit} className="p-6 space-y-4">
-                                {!editingHubRecord && (
-                                    <div className="space-y-2">
-                                        {assignments && assignments.length > 0 && (
-                                            <div className="p-2.5 bg-blue-50/70 rounded-2xl border border-blue-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                                                <div className="flex items-center gap-1.5 flex-shrink-0">
-                                                    <Link2 size={14} className="text-blue-700" />
-                                                    <span className="text-[10px] font-black uppercase text-blue-900">Auto-fill from Site:</span>
-                                                </div>
-                                                <select
-                                                    onChange={(e) => {
-                                                        const assignId = parseInt(e.target.value, 10);
-                                                        if (!assignId) {
-                                                            setPendingLinkAssignmentId(null);
-                                                            return;
-                                                        }
-                                                        const chosen = assignments.find(a => a.id === assignId);
-                                                        if (chosen) {
-                                                            setPendingLinkAssignmentId(chosen.id);
-                                                            setHubFormData({
-                                                                ...hubFormData,
-                                                                clientName: chosen.clientName || chosen.siteName || '',
-                                                                siteName: chosen.siteAddress || chosen.siteName || '',
-                                                                aeName: chosen.aeName || hubFormData.aeName || '',
-                                                                carpenterName: chosen.carpenterName || hubFormData.carpenterName || '',
-                                                                remarks: hubFormData.remarks || `Linked to Site Assignment #${chosen.id}`
-                                                            });
-                                                        }
-                                                    }}
-                                                    defaultValue=""
-                                                    className="w-full sm:w-auto flex-1 px-2.5 py-1.5 bg-white border border-blue-200 rounded-xl text-xs font-semibold text-slate-700 outline-none"
-                                                >
-                                                    <option value="">-- Choose Assigned Site to Auto-Fill --</option>
-                                                    {assignments.map(a => (
-                                                        <option key={a.id} value={a.id}>
-                                                            {a.siteName || a.clientName} ({a.carpenterName} • AE: {a.aeName || 'N/A'})
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                            </div>
-                                        )}
-
-                                        {systemProjects && systemProjects.length > 0 && (
-                                            <div className="p-2.5 bg-emerald-50/70 rounded-2xl border border-emerald-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                                                <div className="flex items-center gap-1.5 flex-shrink-0">
-                                                    <Building2 size={14} className="text-emerald-700" />
-                                                    <span className="text-[10px] font-black uppercase text-emerald-900">Auto-fill from Projects:</span>
-                                                </div>
-                                                <select
-                                                    onChange={(e) => {
-                                                        const projId = parseInt(e.target.value, 10);
-                                                        if (!projId) return;
-                                                        const chosen = systemProjects.find(p => p.id === projId);
-                                                        if (chosen) {
-                                                            const val = parseFloat(String(chosen.projectValue || 0).replace(/[^0-9.-]/g, '')) || '';
-                                                            setHubFormData({
-                                                                ...hubFormData,
-                                                                clientName: chosen.clientName || chosen.name || '',
-                                                                siteName: chosen.name || chosen.location || chosen.clientName || '',
-                                                                aeName: chosen.manager?.name || hubFormData.aeName || '',
-                                                                workOrderValue: val,
-                                                                cookscapeRate: val,
-                                                                remarks: hubFormData.remarks || `Synced from System Project #${chosen.id}`
-                                                            });
-                                                        }
-                                                    }}
-                                                    defaultValue=""
-                                                    className="w-full sm:w-auto flex-1 px-2.5 py-1.5 bg-white border border-emerald-200 rounded-xl text-xs font-semibold text-slate-700 outline-none"
-                                                >
-                                                    <option value="">-- Choose System Project to Auto-Fill --</option>
-                                                    {systemProjects.map(p => (
-                                                        <option key={p.id} value={p.id}>
-                                                            {p.clientName ? `${p.clientName} - ` : ''}{p.name} {p.projectValue ? `(₹${p.projectValue})` : ''} • AE: {p.manager?.name || 'N/A'}
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                            </div>
-                                        )}
-                                    </div>
-                                )}
+                            <form onSubmit={handleHubSubmit} className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1">
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                                     <div>
                                         <div className="flex items-center justify-between mb-1">

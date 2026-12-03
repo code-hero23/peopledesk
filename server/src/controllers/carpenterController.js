@@ -194,6 +194,29 @@ const deleteCarpenterRecord = async (req, res) => {
     }
 };
 
+// @desc    Bulk delete carpenter records
+// @route   POST /api/carpenter/bulk-delete
+// @access  Private (COO, AM)
+const bulkDeleteCarpenterRecords = async (req, res) => {
+    if (!canEditCarpenter(req.user)) {
+        return res.status(403).json({ message: 'Not authorized to delete carpenter records. Administrators have view-only access.' });
+    }
+    try {
+        const { ids } = req.body;
+        if (!Array.isArray(ids) || ids.length === 0) {
+            return res.status(400).json({ message: 'Please provide an array of record IDs to delete.' });
+        }
+        const parsedIds = ids.map(id => parseInt(id, 10)).filter(id => !isNaN(id));
+        const result = await prisma.carpenterRecord.deleteMany({
+            where: { id: { in: parsedIds } }
+        });
+        res.json({ message: `${result.count} record(s) deleted successfully`, deletedCount: result.count });
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ message: 'Server Error', error: error.message });
+    }
+};
+
 // @desc    Export carpenter records to Excel
 // @route   GET /api/carpenter/export
 // @access  Private (Admin, COO, AM)
@@ -286,10 +309,138 @@ const exportCarpenterRecords = async (req, res) => {
     }
 };
 
+// @desc    Get all carpenter adjustments (Additional Work & Rework)
+// @route   GET /api/carpenter/adjustments
+// @access  Private (Admin, COO, AM)
+const getAdjustments = async (req, res) => {
+    if (!canViewCarpenter(req.user)) {
+        return res.status(403).json({ message: 'Not authorized' });
+    }
+    try {
+        const adjustments = await prisma.carpenterAdjustment.findMany({
+            include: {
+                carpenterRecord: {
+                    select: {
+                        id: true,
+                        clientName: true,
+                        siteName: true,
+                        carpenterName: true,
+                        aeName: true
+                    }
+                }
+            },
+            orderBy: { createdAt: 'desc' }
+        });
+        res.json(adjustments);
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ message: 'Server Error', error: error.message });
+    }
+};
+
+const syncRecordAdjustments = async (carpenterRecordId) => {
+    const record = await prisma.carpenterRecord.findUnique({
+        where: { id: carpenterRecordId },
+        include: { adjustments: true }
+    });
+    if (!record) return null;
+
+    const addWork = record.adjustments
+        .filter(a => a.type === 'ADDITIONAL')
+        .reduce((sum, a) => sum + (Number(a.amount) || 0), 0);
+    const rework = record.adjustments
+        .filter(a => a.type === 'REWORK')
+        .reduce((sum, a) => sum + (Number(a.amount) || 0), 0);
+    const cs = Number(record.cookscapeRate) || 0;
+    const adv = Number(record.advance) || 0;
+    const bal = cs + addWork - rework - adv;
+
+    return prisma.carpenterRecord.update({
+        where: { id: carpenterRecordId },
+        data: {
+            additionalWorkPayment: addWork,
+            reworkPayment: rework,
+            balance: bal
+        }
+    });
+};
+
+// @desc    Create a carpenter adjustment (Additional Work or Rework)
+// @route   POST /api/carpenter/adjustments
+// @access  Private (COO, AM)
+const createAdjustment = async (req, res) => {
+    if (!canEditCarpenter(req.user)) {
+        return res.status(403).json({ message: 'Not authorized to add adjustments.' });
+    }
+    try {
+        const { carpenterRecordId, type, employeeCount, reason, amount } = req.body;
+        const recordId = parseInt(carpenterRecordId, 10);
+        const amt = parseFloat(amount) || 0;
+        const empCount = parseInt(employeeCount, 10) || 1;
+
+        if (!recordId || !['ADDITIONAL', 'REWORK'].includes(type) || amt <= 0) {
+            return res.status(400).json({ message: 'Valid site record, type (ADDITIONAL/REWORK), and positive amount are required.' });
+        }
+
+        const adjustment = await prisma.carpenterAdjustment.create({
+            data: {
+                carpenterRecordId: recordId,
+                type,
+                employeeCount: type === 'ADDITIONAL' ? empCount : 1,
+                reason: reason || '',
+                amount: amt
+            },
+            include: {
+                carpenterRecord: {
+                    select: {
+                        id: true,
+                        clientName: true,
+                        siteName: true,
+                        carpenterName: true,
+                        aeName: true
+                    }
+                }
+            }
+        });
+
+        await syncRecordAdjustments(recordId);
+        res.status(201).json(adjustment);
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ message: 'Server Error', error: error.message });
+    }
+};
+
+// @desc    Delete a carpenter adjustment
+// @route   DELETE /api/carpenter/adjustments/:id
+// @access  Private (COO, AM)
+const deleteAdjustment = async (req, res) => {
+    if (!canEditCarpenter(req.user)) {
+        return res.status(403).json({ message: 'Not authorized to delete adjustments.' });
+    }
+    try {
+        const id = parseInt(req.params.id, 10);
+        const existing = await prisma.carpenterAdjustment.findUnique({ where: { id } });
+        if (!existing) {
+            return res.status(404).json({ message: 'Adjustment not found' });
+        }
+        await prisma.carpenterAdjustment.delete({ where: { id } });
+        await syncRecordAdjustments(existing.carpenterRecordId);
+        res.json({ message: 'Adjustment deleted successfully' });
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ message: 'Server Error', error: error.message });
+    }
+};
+
 module.exports = {
     getCarpenterRecords,
     createCarpenterRecord,
     updateCarpenterRecord,
     deleteCarpenterRecord,
-    exportCarpenterRecords
+    bulkDeleteCarpenterRecords,
+    exportCarpenterRecords,
+    getAdjustments,
+    createAdjustment,
+    deleteAdjustment
 };

@@ -559,6 +559,18 @@ model CarpenterRecord {
   status                String?
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
+  adjustments           CarpenterAdjustment[]
+}
+
+model CarpenterAdjustment {
+  id                Int             @id @default(autoincrement())
+  carpenterRecordId Int
+  carpenterRecord   CarpenterRecord @relation(fields: [carpenterRecordId], references: [id], onDelete: Cascade)
+  type              String          // "ADDITIONAL" | "REWORK"
+  employeeCount     Int             @default(1)
+  reason            String?
+  amount            Float
+  createdAt         DateTime        @default(now())
 }
 
 enum PopupType {
