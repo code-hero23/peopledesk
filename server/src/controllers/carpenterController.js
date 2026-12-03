@@ -46,21 +46,25 @@ const getCarpenterRecords = async (req, res) => {
 
         // Ensure dynamic consistency with the exact Excel formula:
         // 1. Leo sir Rate = 0.09 (9%) of Work Order value
-        // 2. Balance = Cookscape Rate - Advance
+        // 2. Balance = Cookscape Rate + Additional Work Payment - Rework Payment - Advance
         const computedRecords = records.map(record => {
             const wo = Number(record.workOrderValue) || 0;
             const leo = (record.leoSirRate != null && !isNaN(Number(record.leoSirRate)) && Number(record.leoSirRate) > 0)
                 ? Number(record.leoSirRate)
                 : (wo * 0.09);
             const cs = Number(record.cookscapeRate) || 0;
+            const addWork = Number(record.additionalWorkPayment) || 0;
+            const rework = Number(record.reworkPayment) || 0;
             const adv = Number(record.advance) || 0;
-            const bal = cs - adv;
+            const bal = cs + addWork - rework - adv;
 
             return {
                 ...record,
                 workOrderValue: wo,
                 leoSirRate: leo,
                 cookscapeRate: cs,
+                additionalWorkPayment: addWork,
+                reworkPayment: rework,
                 advance: adv,
                 balance: bal
             };
@@ -81,10 +85,12 @@ const createCarpenterRecord = async (req, res) => {
         return res.status(403).json({ message: 'Not authorized to create carpenter records. Administrators have view-only access.' });
     }
     try {
-        const { aeName, clientName, siteName, carpenterName, workOrderValue, cookscapeRate, advance, remarks, status } = req.body;
+        const { aeName, clientName, siteName, carpenterName, workOrderValue, cookscapeRate, additionalWorkPayment, reworkPayment, advance, remarks, status } = req.body;
         
         const woValue = parseFloat(workOrderValue) || 0;
         const csRate = parseFloat(cookscapeRate) || 0;
+        const addWork = parseFloat(additionalWorkPayment) || 0;
+        const rework = parseFloat(reworkPayment) || 0;
         const adv = parseFloat(advance) || 0;
         
         // Exact formulas:
@@ -92,8 +98,8 @@ const createCarpenterRecord = async (req, res) => {
         const leoSirRate = req.body.leoSirRate !== undefined && req.body.leoSirRate !== null && req.body.leoSirRate !== '' && parseFloat(req.body.leoSirRate) > 0
             ? parseFloat(req.body.leoSirRate)
             : (woValue * 0.09);
-        // Balance: Cookscape Rate - Advance
-        const balance = csRate - adv;
+        // Balance: Cookscape Rate + Additional Work - Rework - Advance
+        const balance = csRate + addWork - rework - adv;
 
         const record = await prisma.carpenterRecord.create({
             data: {
@@ -104,6 +110,8 @@ const createCarpenterRecord = async (req, res) => {
                 workOrderValue: woValue,
                 leoSirRate,
                 cookscapeRate: csRate,
+                additionalWorkPayment: addWork,
+                reworkPayment: rework,
                 advance: adv,
                 balance,
                 remarks,
@@ -126,10 +134,12 @@ const updateCarpenterRecord = async (req, res) => {
     }
     try {
         const { id } = req.params;
-        const { aeName, clientName, siteName, carpenterName, workOrderValue, cookscapeRate, advance, remarks, status } = req.body;
+        const { aeName, clientName, siteName, carpenterName, workOrderValue, cookscapeRate, additionalWorkPayment, reworkPayment, advance, remarks, status } = req.body;
         
         const woValue = parseFloat(workOrderValue) || 0;
         const csRate = parseFloat(cookscapeRate) || 0;
+        const addWork = parseFloat(additionalWorkPayment) || 0;
+        const rework = parseFloat(reworkPayment) || 0;
         const adv = parseFloat(advance) || 0;
         
         // Exact formulas:
@@ -137,8 +147,8 @@ const updateCarpenterRecord = async (req, res) => {
         const leoSirRate = req.body.leoSirRate !== undefined && req.body.leoSirRate !== null && req.body.leoSirRate !== '' && parseFloat(req.body.leoSirRate) > 0
             ? parseFloat(req.body.leoSirRate)
             : (woValue * 0.09);
-        // Balance: Cookscape Rate - Advance
-        const balance = csRate - adv;
+        // Balance: Cookscape Rate + Additional Work - Rework - Advance
+        const balance = csRate + addWork - rework - adv;
 
         const record = await prisma.carpenterRecord.update({
             where: { id: parseInt(id) },
@@ -150,6 +160,8 @@ const updateCarpenterRecord = async (req, res) => {
                 workOrderValue: woValue,
                 leoSirRate,
                 cookscapeRate: csRate,
+                additionalWorkPayment: addWork,
+                reworkPayment: rework,
                 advance: adv,
                 balance,
                 remarks,

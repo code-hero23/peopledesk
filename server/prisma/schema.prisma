@@ -543,20 +543,22 @@ model Deposit {
 }
 
 model CarpenterRecord {
-  id             Int      @id @default(autoincrement())
-  aeName         String
-  clientName     String
-  siteName       String
-  carpenterName  String
-  workOrderValue Float
-  leoSirRate     Float
-  cookscapeRate  Float
-  advance        Float
-  balance        Float
-  remarks        String?
-  status         String?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id                    Int      @id @default(autoincrement())
+  aeName                String
+  clientName            String
+  siteName              String
+  carpenterName         String
+  workOrderValue        Float
+  leoSirRate            Float
+  cookscapeRate         Float
+  additionalWorkPayment Float    @default(0)
+  reworkPayment         Float    @default(0)
+  advance               Float
+  balance               Float
+  remarks               String?
+  status                String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
 }
 
 enum PopupType {

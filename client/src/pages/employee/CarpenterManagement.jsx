@@ -256,6 +256,8 @@ const CarpenterManagement = () => {
         workOrderValue: '',
         leoSirRate: '',
         cookscapeRate: '',
+        additionalWorkPayment: '',
+        reworkPayment: '',
         advance: '',
         remarks: '',
         status: 'On process-90%'
@@ -894,14 +896,16 @@ const CarpenterManagement = () => {
         (carpenterRecords || []).forEach((r) => {
             const wo = Number(r.workOrderValue) || 0;
             const cs = Number(r.cookscapeRate) || 0;
+            const addWork = Number(r.additionalWorkPayment) || 0;
+            const rework = Number(r.reworkPayment) || 0;
             const adv = Number(r.advance) || 0;
             // Exact formulas:
             // 1. Leo sir Rate is 0.09 (9%) of Work Order value as currency value
             const leo = (r.leoSirRate != null && !isNaN(Number(r.leoSirRate)) && Number(r.leoSirRate) > 0)
                 ? Number(r.leoSirRate)
                 : (wo * 0.09);
-            // 2. Balance is Cookscape Rate - Advance
-            const bal = cs - adv;
+            // 2. Balance is Cookscape Rate + Additional Work Payment - Rework Payment - Advance
+            const bal = cs + addWork - rework - adv;
 
             totalWO += wo;
             totalLeo += leo;
@@ -1234,15 +1238,17 @@ const CarpenterManagement = () => {
     const liveHubCalculations = useMemo(() => {
         const wo = parseFloat(hubFormData.workOrderValue) || 0;
         const cs = parseFloat(hubFormData.cookscapeRate) || 0;
+        const addWork = parseFloat(hubFormData.additionalWorkPayment) || 0;
+        const rework = parseFloat(hubFormData.reworkPayment) || 0;
         const adv = parseFloat(hubFormData.advance) || 0;
         // Exact formula: Leo sir Rate is 0.09 (9%) of Work Order value as currency value
         const leo = hubFormData.leoSirRate !== undefined && hubFormData.leoSirRate !== '' && parseFloat(hubFormData.leoSirRate) > 0
             ? parseFloat(hubFormData.leoSirRate)
             : (wo * 0.09);
-        // Balance is Cookscape Rate - Advance
-        const bal = cs - adv;
+        // Balance is Cookscape Rate + Additional Work - Rework - Advance
+        const bal = cs + addWork - rework - adv;
         return { leo, bal };
-    }, [hubFormData.workOrderValue, hubFormData.cookscapeRate, hubFormData.advance, hubFormData.leoSirRate]);
+    }, [hubFormData.workOrderValue, hubFormData.cookscapeRate, hubFormData.additionalWorkPayment, hubFormData.reworkPayment, hubFormData.advance, hubFormData.leoSirRate]);
 
     const handleOpenHubAdd = () => {
         setEditingHubRecord(null);
@@ -1256,6 +1262,8 @@ const CarpenterManagement = () => {
             workOrderValue: '',
             leoSirRate: '',
             cookscapeRate: '',
+            additionalWorkPayment: '',
+            reworkPayment: '',
             advance: '',
             remarks: '',
             status: 'On process-90%'
@@ -1277,6 +1285,8 @@ const CarpenterManagement = () => {
             workOrderValue: woVal,
             leoSirRate: leoVal,
             cookscapeRate: record.cookscapeRate ?? '',
+            additionalWorkPayment: record.additionalWorkPayment ?? '',
+            reworkPayment: record.reworkPayment ?? '',
             advance: record.advance ?? '',
             remarks: record.remarks || '',
             status: record.status || 'On process-90%'
@@ -1290,17 +1300,21 @@ const CarpenterManagement = () => {
             setIsSubmittingHub(true);
             const woVal = parseFloat(hubFormData.workOrderValue) || 0;
             const csVal = parseFloat(hubFormData.cookscapeRate) || 0;
+            const addWorkVal = parseFloat(hubFormData.additionalWorkPayment) || 0;
+            const reworkVal = parseFloat(hubFormData.reworkPayment) || 0;
             const advVal = parseFloat(hubFormData.advance) || 0;
             const computedLeo = hubFormData.leoSirRate !== undefined && hubFormData.leoSirRate !== '' && parseFloat(hubFormData.leoSirRate) > 0
                 ? parseFloat(hubFormData.leoSirRate)
                 : (woVal * 0.09);
-            const computedBal = csVal - advVal;
+            const computedBal = csVal + addWorkVal - reworkVal - advVal;
 
             const payload = {
                 ...hubFormData,
                 workOrderValue: woVal,
                 leoSirRate: computedLeo,
                 cookscapeRate: csVal,
+                additionalWorkPayment: addWorkVal,
+                reworkPayment: reworkVal,
                 advance: advVal,
                 balance: computedBal
             };
@@ -2376,6 +2390,8 @@ const CarpenterManagement = () => {
                                         <th className="py-2.5 px-3 min-w-[160px] text-right bg-rose-100/80 text-rose-950 border-l-2 border-rose-300 font-black">Work Order value</th>
                                         <th className="py-2.5 px-3 min-w-[140px] text-right bg-rose-100/80 text-rose-950 font-black">Leo sir Rate</th>
                                         <th className="py-2.5 px-3 min-w-[150px] text-right bg-rose-100/80 text-rose-950 font-black">Cookscape Rate</th>
+                                        <th className="py-2.5 px-3 min-w-[140px] text-right bg-emerald-100/70 text-emerald-950 font-black">Additional Work (+)</th>
+                                        <th className="py-2.5 px-3 min-w-[130px] text-right bg-rose-100/80 text-rose-950 font-black">Rework (−)</th>
                                         <th className="py-2.5 px-3 min-w-[130px] text-right bg-rose-100/80 text-rose-950 font-black">Advance</th>
                                         <th className="py-2.5 px-3 min-w-[130px] text-right bg-rose-100/80 text-rose-950 border-r-2 border-rose-300 font-black">Balance</th>
                                         <th className="py-2.5 px-3 min-w-[140px]">Status</th>
@@ -2393,9 +2409,11 @@ const CarpenterManagement = () => {
                                             ? Number(item.leoSirRate)
                                             : (woVal * 0.09);
                                         const csVal = Number(item.cookscapeRate) || 0;
+                                        const addWorkVal = Number(item.additionalWorkPayment) || 0;
+                                        const reworkVal = Number(item.reworkPayment) || 0;
                                         const advVal = Number(item.advance) || 0;
-                                        // 2. Balance is Cookscape Rate - Advance
-                                        const balVal = csVal - advVal;
+                                        // 2. Balance is Cookscape Rate + Additional Work - Rework - Advance
+                                        const balVal = csVal + addWorkVal - reworkVal - advVal;
                                         return (
                                             <tr
                                                 key={item.id}
@@ -2457,6 +2475,14 @@ const CarpenterManagement = () => {
 
                                                 <td className="py-2.5 px-3 text-right font-mono font-black text-base sm:text-lg text-teal-950 bg-rose-50/40">
                                                     {formatCurrency(csVal)}
+                                                </td>
+
+                                                <td className="py-2.5 px-3 text-right font-mono font-black text-base sm:text-lg text-emerald-800 bg-emerald-50/40">
+                                                    {addWorkVal > 0 ? `+${formatCurrency(addWorkVal)}` : '—'}
+                                                </td>
+
+                                                <td className="py-2.5 px-3 text-right font-mono font-black text-base sm:text-lg text-rose-700 bg-rose-50/40">
+                                                    {reworkVal > 0 ? `−${formatCurrency(reworkVal)}` : '—'}
                                                 </td>
 
                                                 <td className="py-2.5 px-3 text-right font-mono font-black text-base sm:text-lg text-blue-950 bg-rose-50/40">
@@ -4238,13 +4264,39 @@ const CarpenterManagement = () => {
                                             className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-mono font-black focus:bg-white outline-none text-blue-900"
                                         />
                                     </div>
+                                    <div>
+                                        <label className="block text-xs font-black uppercase tracking-wider text-emerald-900 mb-1">
+                                            Additional Work Payment (+) (₹)
+                                        </label>
+                                        <input
+                                            type="number"
+                                            step="0.01"
+                                            value={hubFormData.additionalWorkPayment}
+                                            onChange={(e) => setHubFormData({ ...hubFormData, additionalWorkPayment: e.target.value })}
+                                            placeholder="e.g. 5000"
+                                            className="w-full px-3.5 py-2.5 bg-emerald-50/50 border-2 border-emerald-300 rounded-xl text-xs sm:text-sm font-mono font-black focus:bg-white outline-none text-emerald-900"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs font-black uppercase tracking-wider text-rose-900 mb-1">
+                                            Rework Payment Deduction (−) (₹)
+                                        </label>
+                                        <input
+                                            type="number"
+                                            step="0.01"
+                                            value={hubFormData.reworkPayment}
+                                            onChange={(e) => setHubFormData({ ...hubFormData, reworkPayment: e.target.value })}
+                                            placeholder="e.g. 2000"
+                                            className="w-full px-3.5 py-2.5 bg-rose-50/50 border-2 border-rose-300 rounded-xl text-xs sm:text-sm font-mono font-black focus:bg-white outline-none text-rose-900"
+                                        />
+                                    </div>
                                 </div>
 
                                 {/* Live Calculations Box */}
                                 <div className="p-3.5 bg-amber-50/90 rounded-xl border-2 border-amber-300 flex items-center justify-between text-xs font-mono">
                                     <div>
                                         <span className="text-[10px] text-slate-700 uppercase font-sans font-black block">
-                                            Calculated Balance (Cookscape Rate - Advance)
+                                            Calculated Balance (Cookscape Rate + Additional − Rework − Advance)
                                         </span>
                                         <span className={`font-black text-base ${liveHubCalculations.bal < 0 ? 'text-rose-900 bg-rose-100 px-2 py-0.5 rounded border border-rose-300' : 'text-emerald-950 bg-emerald-100 px-2 py-0.5 rounded border border-emerald-300'}`}>
                                             {formatCurrency(liveHubCalculations.bal)}
