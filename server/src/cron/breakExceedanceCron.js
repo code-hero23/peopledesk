@@ -3,7 +3,9 @@ const prisma = require('../config/prisma');
 const whatsappService = require('../utils/WhatsAppService');
 const { sendEmail } = require('../utils/emailService');
 
-const ADMIN_ALERT_PHONE = process.env.BREAK_ALERT_PHONE || '9092705679';
+const ADMIN_ALERT_PHONES = process.env.BREAK_ALERT_PHONE
+    ? process.env.BREAK_ALERT_PHONE.split(',').map(p => p.trim()).filter(Boolean)
+    : ['9092705679', '8838199428'];
 const ADMIN_ALERT_EMAILS = process.env.BREAK_ALERT_EMAIL ? process.env.BREAK_ALERT_EMAIL.split(',').map(e => e.trim()) : ['es.cookscape@gmail.com', 'webapp.cookscape@gmail.com'];
 
 // Format time in Indian Standard Time (IST)
@@ -163,12 +165,14 @@ const checkAndSendScheduledBreakAlert = async (breakCategory, alertNum) => {
         const nowIST = formatISTDateTime(now);
         const alertTitle = alertNum === 1 ? `${breakLabel} Exceedance (1st Alert)` : `${breakLabel} Exceedance (2nd Reminder)`;
 
-        // 1. Send WhatsApp Summary to Admin Phone: 90927 05679
-        try {
-            await whatsappService.sendBreakExceedanceSummaryList(ADMIN_ALERT_PHONE, exceededList, alertTitle);
-            console.log(`[BreakCron] WhatsApp summary sent to ${ADMIN_ALERT_PHONE} for ${exceededList.length} employee(s)`);
-        } catch (waErr) {
-            console.error(`[BreakCron] WhatsApp summary error:`, waErr.message);
+        // 1. Send WhatsApp Summary to Admin Phones
+        for (const phone of ADMIN_ALERT_PHONES) {
+            try {
+                await whatsappService.sendBreakExceedanceSummaryList(phone, exceededList, alertTitle);
+                console.log(`[BreakCron] WhatsApp summary sent to ${phone} for ${exceededList.length} employee(s)`);
+            } catch (waErr) {
+                console.error(`[BreakCron] WhatsApp summary error (${phone}):`, waErr.message);
+            }
         }
 
         // 2. Send Email Alert to Admin Email: es.cookscape@gmail.com
