@@ -22,9 +22,14 @@ const isChiefExecutive = (user) => {
     return false;
 };
 
-// Carpenter Hub read/export authorized for: 1. Admin, 2. Chief Executive Operator
+const isCarpenterManager = (user) => {
+    if (!user) return false;
+    return (user.designation || '').toUpperCase().includes('CARPENTER MANAGEMENT');
+};
+
+// Carpenter Hub read/export authorized for: 1. Admin, 2. Chief Executive Operator, 3. Carpenter Management
 const isAuthorized = (user) => {
-    return isAdmin(user) || isChiefExecutive(user);
+    return isAdmin(user) || isChiefExecutive(user) || isCarpenterManager(user);
 };
 
 // Carpenter Hub CRUD authorized for: 1. Admin, 2. Chief Executive Operator
@@ -346,10 +351,10 @@ const syncRecordAdjustments = async (carpenterRecordId) => {
     if (!record) return null;
 
     const addWork = record.adjustments
-        .filter(a => a.type === 'ADDITIONAL')
+        .filter(a => a.type === 'ADDITIONAL' && a.status === 'APPROVED')
         .reduce((sum, a) => sum + (Number(a.amount) || 0), 0);
     const rework = record.adjustments
-        .filter(a => a.type === 'REWORK')
+        .filter(a => a.type === 'REWORK' && a.status === 'APPROVED')
         .reduce((sum, a) => sum + (Number(a.amount) || 0), 0);
     const cs = Number(record.cookscapeRate) || 0;
     const adv = Number(record.advance) || 0;
@@ -369,7 +374,7 @@ const syncRecordAdjustments = async (carpenterRecordId) => {
 // @route   POST /api/carpenter/adjustments
 // @access  Private (COO, AM)
 const createAdjustment = async (req, res) => {
-    if (!canEditCarpenter(req.user)) {
+    if (!isAuthorized(req.user)) {
         return res.status(403).json({ message: 'Not authorized to add adjustments.' });
     }
     try {
@@ -382,13 +387,17 @@ const createAdjustment = async (req, res) => {
             return res.status(400).json({ message: 'Valid site record, type (ADDITIONAL/REWORK), and positive amount are required.' });
         }
 
+        const isApprover = isAdmin(req.user) || isChiefExecutive(req.user);
         const adjustment = await prisma.carpenterAdjustment.create({
             data: {
                 carpenterRecordId: recordId,
                 type,
                 employeeCount: type === 'ADDITIONAL' ? empCount : 1,
                 reason: reason || '',
-                amount: amt
+                amount: amt,
+                status: isApprover ? 'APPROVED' : 'PENDING',
+                requestedBy: req.user?.name || req.user?.email || 'Employee',
+                approvedBy: isApprover ? (req.user?.name || 'Admin/COO') : null
             },
             include: {
                 carpenterRecord: {
@@ -433,6 +442,54 @@ const deleteAdjustment = async (req, res) => {
     }
 };
 
+// @desc    Approve a pending carpenter adjustment (Admin / COO only)
+// @route   PUT /api/carpenter/adjustments/:id/approve
+// @access  Private (Admin, COO)
+const approveAdjustment = async (req, res) => {
+    if (!isAdmin(req.user) && !isChiefExecutive(req.user)) {
+        return res.status(403).json({ message: 'Only Admin or COO can approve adjustments.' });
+    }
+    try {
+        const id = parseInt(req.params.id, 10);
+        const updated = await prisma.carpenterAdjustment.update({
+            where: { id },
+            data: {
+                status: 'APPROVED',
+                approvedBy: req.user?.name || req.user?.email || 'Admin/COO'
+            }
+        });
+        await syncRecordAdjustments(updated.carpenterRecordId);
+        res.json(updated);
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ message: 'Server Error', error: error.message });
+    }
+};
+
+// @desc    Reject a pending carpenter adjustment (Admin / COO only)
+// @route   PUT /api/carpenter/adjustments/:id/reject
+// @access  Private (Admin, COO)
+const rejectAdjustment = async (req, res) => {
+    if (!isAdmin(req.user) && !isChiefExecutive(req.user)) {
+        return res.status(403).json({ message: 'Only Admin or COO can reject adjustments.' });
+    }
+    try {
+        const id = parseInt(req.params.id, 10);
+        const updated = await prisma.carpenterAdjustment.update({
+            where: { id },
+            data: {
+                status: 'REJECTED',
+                approvedBy: req.user?.name || req.user?.email || 'Admin/COO'
+            }
+        });
+        await syncRecordAdjustments(updated.carpenterRecordId);
+        res.json(updated);
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ message: 'Server Error', error: error.message });
+    }
+};
+
 module.exports = {
     getCarpenterRecords,
     createCarpenterRecord,
@@ -442,5 +499,7 @@ module.exports = {
     exportCarpenterRecords,
     getAdjustments,
     createAdjustment,
-    deleteAdjustment
+    deleteAdjustment,
+    approveAdjustment,
+    rejectAdjustment
 };

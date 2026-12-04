@@ -570,6 +570,9 @@ model CarpenterAdjustment {
   employeeCount     Int             @default(1)
   reason            String?
   amount            Float
+  status            String          @default("PENDING") // "PENDING" | "APPROVED" | "REJECTED"
+  requestedBy       String?
+  approvedBy        String?
   createdAt         DateTime        @default(now())
 }
 

@@ -323,6 +323,15 @@ const Sidebar = ({ isMobileOpen, onMobileClose }) => {
                             <NavItem to="/dashboard/visitors-record" icon={BookOpen} label="Visitors Book" />
                         </div>
                     </>
+                ) : (user?.designation?.toUpperCase()?.includes('CARPENTER MANAGEMENT')) ? (
+                    <>
+                        <div className="mb-4">
+                            {!isCollapsed && <p className="px-3 py-2 text-[9px] text-slate-400 font-black uppercase tracking-[0.22em]">Carpenter Management</p>}
+                            <NavItem to="/dashboard" icon={LayoutDashboard} label="Dashboard" />
+                            <NavItem to="/dashboard/attendance" icon={FileCheck} label="Your Attendance" />
+                            <NavItem to="/dashboard/carpenter-management" icon={Hammer} label="Carpenter Management" />
+                        </div>
+                    </>
                 ) : (
                     <>
                         <div className="mb-4">

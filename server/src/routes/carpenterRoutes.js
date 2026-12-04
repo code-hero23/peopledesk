@@ -9,7 +9,9 @@ const {
     exportCarpenterRecords,
     getAdjustments,
     createAdjustment,
-    deleteAdjustment
+    deleteAdjustment,
+    approveAdjustment,
+    rejectAdjustment
 } = require('../controllers/carpenterController');
 const { protect } = require('../middlewares/authMiddleware');
 
@@ -23,6 +25,8 @@ router.route('/adjustments')
     .post(createAdjustment);
 
 router.delete('/adjustments/:id', deleteAdjustment);
+router.put('/adjustments/:id/approve', approveAdjustment);
+router.put('/adjustments/:id/reject', rejectAdjustment);
 
 router.route('/')
     .get(getCarpenterRecords)

@@ -1301,6 +1301,28 @@ const CarpenterManagement = () => {
         }
     };
 
+    const handleApproveAdjustment = async (id) => {
+        try {
+            await axios.put(`${baseUrl}/carpenter/adjustments/${id}/approve`, {}, authHeaders);
+            toast.success('Adjustment approved & balance updated');
+            fetchAdjustments();
+            dispatch(getCarpenterRecords());
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to approve adjustment');
+        }
+    };
+
+    const handleRejectAdjustment = async (id) => {
+        try {
+            await axios.put(`${baseUrl}/carpenter/adjustments/${id}/reject`, {}, authHeaders);
+            toast.success('Adjustment rejected');
+            fetchAdjustments();
+            dispatch(getCarpenterRecords());
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to reject adjustment');
+        }
+    };
+
     const handleDeleteAdjustment = async (id) => {
         if (!window.confirm('Delete this adjustment entry? The site balance will be recalculated.')) return;
         try {
@@ -4126,6 +4148,7 @@ const CarpenterManagement = () => {
                                             <th className="py-3 px-4">Carpenter</th>
                                             <th className="py-3 px-4 text-center">Employees</th>
                                             <th className="py-3 px-4">Reason / Description</th>
+                                            <th className="py-3 px-4 text-center">Status</th>
                                             <th className="py-3 px-4 text-right">Amount (₹)</th>
                                             <th className="py-3 px-4 text-right">Action</th>
                                         </tr>
@@ -4157,20 +4180,52 @@ const CarpenterManagement = () => {
                                                         {adj.type === 'ADDITIONAL' ? adj.employeeCount : '—'}
                                                     </td>
                                                     <td className="py-3 px-4 text-slate-700 font-medium">
-                                                        {adj.reason || '—'}
+                                                        <div>{adj.reason || '—'}</div>
+                                                        {adj.requestedBy && <div className="text-[10px] text-slate-400">By: {adj.requestedBy}</div>}
+                                                    </td>
+                                                    <td className="py-3 px-4 text-center">
+                                                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                                                            adj.status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800' :
+                                                            adj.status === 'REJECTED' ? 'bg-slate-200 text-slate-700' :
+                                                            'bg-amber-100 text-amber-800'
+                                                        }`}>
+                                                            {adj.status || 'APPROVED'}
+                                                        </span>
                                                     </td>
                                                     <td className={`py-3 px-4 text-right font-mono font-black ${adj.type === 'ADDITIONAL' ? 'text-emerald-700' : 'text-rose-700'}`}>
                                                         {adj.type === 'ADDITIONAL' ? `+${formatCurrency(adj.amount)}` : `−${formatCurrency(adj.amount)}`}
                                                     </td>
                                                     <td className="py-3 px-4 text-right">
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => handleDeleteAdjustment(adj.id)}
-                                                            className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                                                            title="Delete entry"
-                                                        >
-                                                            <Trash2 size={15} />
-                                                        </button>
+                                                        <div className="inline-flex items-center gap-1">
+                                                            {adj.status === 'PENDING' && canCrudCarpenterHub && (
+                                                                <>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => handleApproveAdjustment(adj.id)}
+                                                                        className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-black uppercase"
+                                                                        title="Approve"
+                                                                    >
+                                                                        Approve
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => handleRejectAdjustment(adj.id)}
+                                                                        className="px-2 py-1 bg-slate-500 hover:bg-slate-600 text-white rounded-lg text-[10px] font-black uppercase"
+                                                                        title="Reject"
+                                                                    >
+                                                                        Reject
+                                                                    </button>
+                                                                </>
+                                                            )}
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleDeleteAdjustment(adj.id)}
+                                                                className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                                                                title="Delete entry"
+                                                            >
+                                                                <Trash2 size={15} />
+                                                            </button>
+                                                        </div>
                                                     </td>
                                                 </tr>
                                             ))
