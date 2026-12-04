@@ -23,12 +23,12 @@ const isChiefExecutive = (user) => {
     return false;
 };
 
-// 3. Vendor Management helper
+// 3. Carpenter Management helper
 const isVendorManagement = (user) => {
     if (!user) return false;
     const role = (user.role || '').toUpperCase();
     const desig = (user.designation || '').toUpperCase();
-    return desig.includes('VENDOR') && role !== 'WALL2WALL_EMPLOYEE';
+    return desig.includes('CARPENTER MANAGEMENT') && role !== 'WALL2WALL_EMPLOYEE';
 };
 
 // Assign Site access: 1. Admin, 2. Chief Executive Operator, 3. Vendor Management (all 3 have CRUD)

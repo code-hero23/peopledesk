@@ -308,9 +308,11 @@ const CarpenterManagement = () => {
 
     // Functional capability gates:
     // User 1, 2, and 3 all have CRUD on Assign Site
-    const canCrudAssignSite = isAdmin || isChiefExecutive || isVendorManagement;
+    const isCarpenterManager = (user?.designation || '').toUpperCase().includes('CARPENTER MANAGEMENT');
+    const canCrudAssignSite = isAdmin || isChiefExecutive || isVendorManagement || isCarpenterManager;
     // Only User 1 (Admin) & User 2 (Chief Executive Operator) have CRUD on Carpenter Hub
     const canCrudCarpenterHub = isAdmin || isChiefExecutive;
+    const canAccessAdditionalRework = canCrudCarpenterHub || isCarpenterManager;
     // Hub financials column is visible only to Admin & Chief Executive Operator; HIDDEN for Vendor Management
     const canViewHubFinancials = isAdmin || isChiefExecutive;
     // Live site work logged alerts visible to Admin & Chief Executive Operator (COO)
@@ -396,7 +398,11 @@ const CarpenterManagement = () => {
     }, [user?.token, canCrudCarpenterHub, canViewAlerts]);
 
     useEffect(() => {
-        if (!canCrudCarpenterHub && (activeTab === 'CARPENTER_HUB' || activeTab === 'CARPENTER_PAYMENTS' || activeTab === 'ADDITIONAL_REWORK')) {
+        if (!canCrudCarpenterHub && (activeTab === 'CARPENTER_HUB' || activeTab === 'CARPENTER_PAYMENTS')) {
+            setActiveTab('ASSIGN_SITE');
+            return;
+        }
+        if (!canAccessAdditionalRework && activeTab === 'ADDITIONAL_REWORK') {
             setActiveTab('ASSIGN_SITE');
             return;
         }
@@ -407,7 +413,7 @@ const CarpenterManagement = () => {
         } else if (user?.token && activeTab === 'CARPENTER_PAYMENTS' && canCrudCarpenterHub) {
             dispatch(getCarpenterRecords());
             fetchSiteAssignments();
-        } else if (user?.token && activeTab === 'ADDITIONAL_REWORK' && canCrudCarpenterHub) {
+        } else if (user?.token && activeTab === 'ADDITIONAL_REWORK' && canAccessAdditionalRework) {
             dispatch(getCarpenterRecords());
             fetchAdjustments();
         }
@@ -2047,7 +2053,7 @@ const CarpenterManagement = () => {
                         </span>
                     </button>
                 )}
-                {canCrudCarpenterHub && (
+                {canAccessAdditionalRework && (
                     <button
                         type="button"
                         onClick={() => setActiveTab('ADDITIONAL_REWORK')}
@@ -4121,7 +4127,7 @@ const CarpenterManagement = () => {
             {/* MODAL 4: ADD / EDIT CARPENTER HUB RECORD                  */}
             {/* ========================================================= */}
             <AnimatePresence>
-                {activeTab === 'ADDITIONAL_REWORK' && canCrudCarpenterHub && (
+                {activeTab === 'ADDITIONAL_REWORK' && canAccessAdditionalRework && (
                     <div className="space-y-4">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border-2 border-slate-200 shadow-xs">
                             <div>

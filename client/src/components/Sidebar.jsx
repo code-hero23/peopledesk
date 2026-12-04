@@ -341,9 +341,6 @@ const Sidebar = ({ isMobileOpen, onMobileClose }) => {
                             {(user?.role === 'AE' || user?.role === 'AE_MANAGER' || user?.role === 'AR_MANAGER' || user?.designation?.toUpperCase()?.includes('AE') || user?.designation?.toUpperCase()?.includes('ARCHITECT')) && (
                                 <NavItem to="/dashboard/site-assignments" icon={MapPin} label="Assigned Sites" />
                             )}
-                            {(user?.designation?.toUpperCase()?.includes('VENDOR') && user?.role !== 'WALL2WALL_EMPLOYEE') && (
-                                <NavItem to="/dashboard/carpenter-management" icon={Hammer} label="Carpenter Management" />
-                            )}
                             <NavItem to="/dashboard/attendance" icon={FileCheck} label="My Attendance" />
                             <NavItem to="/seating" icon={Armchair} label="Seating Layout" />
                             {isSalaryEnabled && (
