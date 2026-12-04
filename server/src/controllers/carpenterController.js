@@ -313,7 +313,7 @@ const exportCarpenterRecords = async (req, res) => {
 // @route   GET /api/carpenter/adjustments
 // @access  Private (Admin, COO, AM)
 const getAdjustments = async (req, res) => {
-    if (!canViewCarpenter(req.user)) {
+    if (!isAuthorized(req.user)) {
         return res.status(403).json({ message: 'Not authorized' });
     }
     try {
