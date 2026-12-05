@@ -227,8 +227,12 @@ const Sidebar = ({ isMobileOpen, onMobileClose }) => {
             <nav className="flex-1 p-3 space-y-1 overflow-y-auto scrollbar-thin scrollbar-thumb-white/10">
                 {user?.role !== 'FRONT_DESK_MANAGER' && (
                     <div className="mb-4">
-                        {!isCollapsed && <p className="px-3 py-2 text-[9px] text-slate-400 font-black uppercase tracking-[0.22em]">Main Workspace</p>}
-                        <NavItem to={isAdmin ? "/admin-dashboard" : "/dashboard"} icon={LayoutDashboard} label="Dashboard" exact />
+                    {!user?.designation?.toUpperCase()?.includes('CARPENTER MANAGEMENT') && (
+                        <>
+                            {!isCollapsed && <p className="px-3 py-2 text-[9px] text-slate-400 font-black uppercase tracking-[0.22em]">Main Workspace</p>}
+                            <NavItem to={isAdmin ? "/admin-dashboard" : "/dashboard"} icon={LayoutDashboard} label="Dashboard" exact />
+                        </>
+                    )}
                         {isAdmin && ['ADMIN', 'SUPER_ADMIN', 'HR', 'BUSINESS_HEAD'].includes(user?.role) && (
                             <NavItem to="/admin/overview" icon={Activity} label="Real-time Overview" badge="New" />
                         )}
