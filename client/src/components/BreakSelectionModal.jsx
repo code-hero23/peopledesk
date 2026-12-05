@@ -6,7 +6,9 @@ const BreakSelectionModal = ({ isOpen, onClose, onSelect, teaCount = 0 }) => {
 
     const isMobileView = typeof window !== 'undefined' && (
         window.innerWidth < 768 || 
-        /Mobile|iP(hone|od)|Android|BlackBerry|IEMobile/i.test(navigator.userAgent)
+        /Mobile|iP(hone|od)|Android|BlackBerry|IEMobile/i.test(navigator.userAgent) ||
+        window.matchMedia?.('(pointer: coarse)')?.matches ||
+        navigator.maxTouchPoints > 0
     );
 
     const teaLabel = teaCount === 0 ? 'Tea 1 (15m)' : (teaCount === 1 ? 'Tea 2 (15m)' : 'Tea Break (15m)');
