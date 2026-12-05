@@ -5,9 +5,12 @@ const BreakSelectionModal = ({ isOpen, onClose, onSelect, teaCount = 0 }) => {
     if (!isOpen) return null;
 
     const isMobileView = typeof window !== 'undefined' && (
-        window.innerWidth < 768 || 
+        window.innerWidth < 768 ||
+        Math.min(window.screen.width, window.screen.height) < 768 ||
         /Mobile|iP(hone|od)|Android|BlackBerry|IEMobile/i.test(navigator.userAgent) ||
         window.matchMedia?.('(pointer: coarse)')?.matches ||
+        window.matchMedia?.('(any-pointer: coarse)')?.matches ||
+        'ontouchstart' in window ||
         navigator.maxTouchPoints > 0
     );
 
