@@ -18,6 +18,10 @@ export const EmployeeGuard = () => {
         return <Navigate to="/dashboard/visitors-record" replace />;
     }
 
+    if (user && (user.designation || '').toUpperCase().includes('CARPENTER MANAGEMENT') && location.pathname !== '/dashboard/carpenter-management') {
+        return <Navigate to="/dashboard/carpenter-management" replace />;
+    }
+
     return <Outlet />;
 };
 
@@ -27,6 +31,8 @@ export const RootRedirect = () => {
 
     if (user && user.role === 'FRONT_DESK_MANAGER') {
         return <Navigate to="/dashboard/visitors-record" replace />;
+    } else if (user && (user.designation || '').toUpperCase().includes('CARPENTER MANAGEMENT')) {
+        return <Navigate to="/dashboard/carpenter-management" replace />;
     } else if (user && (['ADMIN', 'BUSINESS_HEAD', 'HR', 'AE_MANAGER'].includes(user.role) || (user.designation || '').toUpperCase().includes('AE MANAGER'))) {
         return <Navigate to="/admin-dashboard" replace />;
     } else if (user && user.role === 'ACCOUNTS_MANAGER') {

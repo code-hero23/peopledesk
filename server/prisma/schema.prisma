@@ -570,6 +570,7 @@ model CarpenterAdjustment {
   employeeCount     Int             @default(1)
   reason            String?
   amount            Float
+  paymentMethod     String?         // "Cash" | "UPI / GPay" | "Bank Transfer" | "Cheque"
   status            String          @default("PENDING") // "PENDING" | "APPROVED" | "REJECTED"
   requestedBy       String?
   approvedBy        String?

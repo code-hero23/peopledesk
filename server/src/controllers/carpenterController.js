@@ -370,15 +370,26 @@ const syncRecordAdjustments = async (carpenterRecordId) => {
     });
 };
 
-// @desc    Create a carpenter adjustment (Additional Work or Rework)
+const applyPaymentToRecord = async (recordId, deltaAmount) => {
+    const rec = await prisma.carpenterRecord.findUnique({ where: { id: recordId } });
+    if (!rec) return null;
+    const newAdv = Math.max(0, (Number(rec.advance) || 0) + (Number(deltaAmount) || 0));
+    const newBal = (Number(rec.cookscapeRate) || 0) + (Number(rec.additionalWorkPayment) || 0) - (Number(rec.reworkPayment) || 0) - newAdv;
+    return prisma.carpenterRecord.update({
+        where: { id: rec.id },
+        data: { advance: newAdv, balance: newBal }
+    });
+};
+
+// @desc    Create a carpenter adjustment (Additional Work, Rework, or Payment)
 // @route   POST /api/carpenter/adjustments
-// @access  Private (COO, AM)
+// @access  Private (Admin, COO, Carpenter Management)
 const createAdjustment = async (req, res) => {
     if (!isAuthorized(req.user)) {
         return res.status(403).json({ message: 'Not authorized to add adjustments.' });
     }
     try {
-        const { carpenterRecordId, type, employeeCount, reason, amount } = req.body;
+        const { carpenterRecordId, type, employeeCount, reason, amount, paymentMethod } = req.body;
         const recordId = parseInt(carpenterRecordId, 10);
         const amt = parseFloat(amount) || 0;
         const empCount = parseInt(employeeCount, 10) || 1;
@@ -395,6 +406,7 @@ const createAdjustment = async (req, res) => {
                 employeeCount: type === 'ADDITIONAL' ? empCount : 1,
                 reason: reason || '',
                 amount: amt,
+                paymentMethod: isApprover ? (paymentMethod || null) : null,
                 status: isApprover ? 'APPROVED' : 'PENDING',
                 requestedBy: req.user?.name || req.user?.email || 'Employee',
                 approvedBy: isApprover ? (req.user?.name || 'Admin/COO') : null
@@ -412,7 +424,11 @@ const createAdjustment = async (req, res) => {
             }
         });
 
-        await syncRecordAdjustments(recordId);
+        if (isApprover && type === 'PAYMENT') {
+            await applyPaymentToRecord(recordId, amt);
+        } else {
+            await syncRecordAdjustments(recordId);
+        }
         res.status(201).json(adjustment);
     } catch (error) {
         console.error(error);
@@ -434,7 +450,11 @@ const deleteAdjustment = async (req, res) => {
             return res.status(404).json({ message: 'Adjustment not found' });
         }
         await prisma.carpenterAdjustment.delete({ where: { id } });
-        await syncRecordAdjustments(existing.carpenterRecordId);
+        if (existing.type === 'PAYMENT' && existing.status === 'APPROVED') {
+            await applyPaymentToRecord(existing.carpenterRecordId, -existing.amount);
+        } else {
+            await syncRecordAdjustments(existing.carpenterRecordId);
+        }
         res.json({ message: 'Adjustment deleted successfully' });
     } catch (error) {
         console.error(error);
@@ -451,23 +471,21 @@ const approveAdjustment = async (req, res) => {
     }
     try {
         const id = parseInt(req.params.id, 10);
+        const { paymentMethod } = req.body || {};
+        const existing = await prisma.carpenterAdjustment.findUnique({ where: { id } });
+        if (!existing) {
+            return res.status(404).json({ message: 'Adjustment not found' });
+        }
         const updated = await prisma.carpenterAdjustment.update({
             where: { id },
             data: {
                 status: 'APPROVED',
+                paymentMethod: paymentMethod || existing.paymentMethod || null,
                 approvedBy: req.user?.name || req.user?.email || 'Admin/COO'
             }
         });
-        if (updated.type === 'PAYMENT') {
-            const rec = await prisma.carpenterRecord.findUnique({ where: { id: updated.carpenterRecordId } });
-            if (rec) {
-                const newAdv = (Number(rec.advance) || 0) + (Number(updated.amount) || 0);
-                const newBal = (Number(rec.cookscapeRate) || 0) + (Number(rec.additionalWorkPayment) || 0) - (Number(rec.reworkPayment) || 0) - newAdv;
-                await prisma.carpenterRecord.update({
-                    where: { id: rec.id },
-                    data: { advance: newAdv, balance: newBal }
-                });
-            }
+        if (updated.type === 'PAYMENT' && existing.status !== 'APPROVED') {
+            await applyPaymentToRecord(updated.carpenterRecordId, updated.amount);
         } else {
             await syncRecordAdjustments(updated.carpenterRecordId);
         }

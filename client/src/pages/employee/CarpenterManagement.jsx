@@ -248,14 +248,19 @@ const CarpenterManagement = () => {
     const [isBulkDeletingHub, setIsBulkDeletingHub] = useState(false);
     const [adjustments, setAdjustments] = useState([]);
     const [adjustmentsLoading, setAdjustmentsLoading] = useState(false);
+    const [adjustmentTypeFilter, setAdjustmentTypeFilter] = useState('ALL');
+    const [paymentHistoryView, setPaymentHistoryView] = useState('ALL'); // 'ALL' | 'REQUEST' | 'PAID'
     const [showAdjustmentModal, setShowAdjustmentModal] = useState(false);
+    const [approvingAdjustment, setApprovingAdjustment] = useState(null);
+    const [approvePaymentMethod, setApprovePaymentMethod] = useState('UPI / GPay');
     const [isSubmittingAdjustment, setIsSubmittingAdjustment] = useState(false);
     const [adjustmentForm, setAdjustmentForm] = useState({
         carpenterRecordId: '',
-        type: 'ADDITIONAL',
+        type: 'PAYMENT',
         employeeCount: '1',
         reason: '',
-        amount: ''
+        amount: '',
+        paymentMethod: 'UPI / GPay'
     });
     const [editingHubRecord, setEditingHubRecord] = useState(null);
     const [pendingLinkAssignmentId, setPendingLinkAssignmentId] = useState(null);
@@ -385,6 +390,7 @@ const CarpenterManagement = () => {
             fetchSiteAssignments();
             if (canCrudCarpenterHub) {
                 dispatch(getCarpenterRecords());
+                fetchAdjustments();
             }
             if (canViewAlerts) {
                 fetchRecentWorkLogs();
@@ -413,6 +419,7 @@ const CarpenterManagement = () => {
         } else if (user?.token && activeTab === 'CARPENTER_PAYMENTS' && canCrudCarpenterHub) {
             dispatch(getCarpenterRecords());
             fetchSiteAssignments();
+            fetchAdjustments();
         } else if (user?.token && activeTab === 'ADDITIONAL_REWORK' && canAccessAdditionalRework) {
             dispatch(getCarpenterRecords());
             fetchAdjustments();
@@ -530,6 +537,7 @@ const CarpenterManagement = () => {
             fetchSiteAssignments();
             if (canCrudCarpenterHub) {
                 dispatch(getCarpenterRecords());
+                fetchAdjustments();
             }
         } catch (error) {
             console.error('Assignment submit error:', error);
@@ -682,6 +690,7 @@ const CarpenterManagement = () => {
             fetchSiteAssignments();
             if (canCrudCarpenterHub) {
                 dispatch(getCarpenterRecords());
+                fetchAdjustments();
             }
             if (canViewAlerts) {
                 fetchRecentWorkLogs();
@@ -712,6 +721,7 @@ const CarpenterManagement = () => {
             fetchSiteAssignments();
             if (canCrudCarpenterHub) {
                 dispatch(getCarpenterRecords());
+                fetchAdjustments();
             }
         } catch (error) {
             console.error('Delete work log error:', error);
@@ -792,6 +802,7 @@ const CarpenterManagement = () => {
             fetchSiteAssignments();
             if (canCrudCarpenterHub) {
                 dispatch(getCarpenterRecords());
+                fetchAdjustments();
             }
         } catch (error) {
             console.error('Change carpenter error:', error);
@@ -1035,8 +1046,10 @@ const CarpenterManagement = () => {
                 ? Number(r.leoSirRate)
                 : (wo * 0.09);
             const cs = Number(r.cookscapeRate) || 0;
+            const addWork = Number(r.additionalWorkPayment) || 0;
+            const rework = Number(r.reworkPayment) || 0;
             const adv = Number(r.advance) || 0;
-            const bal = cs - adv;
+            const bal = cs + addWork - rework - adv;
 
             // Find matching assignment for phone and live progress
             const matchingAssign = (assignments || []).find(a => 
@@ -1065,6 +1078,8 @@ const CarpenterManagement = () => {
                 workOrderValue: wo,
                 leoSirRate: leo,
                 cookscapeRate: cs,
+                additionalWorkPayment: addWork,
+                reworkPayment: rework,
                 advance: adv,
                 balance: bal,
                 progressPercentage: matchingAssign?.progressPercentage || (r.status === 'Completed' ? 100 : 90),
@@ -1166,6 +1181,8 @@ const CarpenterManagement = () => {
             clientSiteName: `${siteItem.clientName || ''}${siteItem.siteName && siteItem.siteName !== siteItem.clientName ? ` - ${siteItem.siteName}` : ''}`.trim(),
             currentAdvance: curAdv,
             currentCookscapeRate: curCS,
+            currentAdditionalWork: Number(siteItem.additionalWorkPayment) || 0,
+            currentRework: Number(siteItem.reworkPayment) || 0,
             additionalPayment: '',
             paymentDate: new Date().toISOString().split('T')[0],
             paymentMode: 'Bank Transfer',
@@ -1199,7 +1216,9 @@ const CarpenterManagement = () => {
                 const currentAdv = Number(targetRec.advance) || 0;
                 const newAdv = currentAdv + payNum;
                 const csRate = Number(targetRec.cookscapeRate) || 0;
-                const newBalance = csRate - newAdv;
+                const addWork = Number(targetRec.additionalWorkPayment) || 0;
+                const rework = Number(targetRec.reworkPayment) || 0;
+                const newBalance = csRate + addWork - rework - newAdv;
                 const updatedRemarks = targetRec.remarks ? `${targetRec.remarks} | ${appendRemark}` : appendRemark;
 
                 const payload = {
@@ -1210,6 +1229,8 @@ const CarpenterManagement = () => {
                     workOrderValue: Number(targetRec.workOrderValue) || 0,
                     leoSirRate: Number(targetRec.leoSirRate) || 0,
                     cookscapeRate: csRate,
+                    additionalWorkPayment: addWork,
+                    reworkPayment: rework,
                     advance: newAdv,
                     balance: newBalance,
                     status: targetRec.status || 'On process-90%',
@@ -1288,18 +1309,24 @@ const CarpenterManagement = () => {
         e.preventDefault();
         try {
             setIsSubmittingAdjustment(true);
-            await axios.post(`${baseUrl}/carpenter/adjustments`, adjustmentForm, authHeaders);
+            const payload = {
+                ...adjustmentForm,
+                paymentMethod: canCrudCarpenterHub ? adjustmentForm.paymentMethod : null
+            };
+            await axios.post(`${baseUrl}/carpenter/adjustments`, payload, authHeaders);
             toast.success(`${adjustmentForm.type === 'ADDITIONAL' ? 'Additional Work' : 'Rework'} entry saved`);
             setShowAdjustmentModal(false);
             setAdjustmentForm({
                 carpenterRecordId: '',
-                type: 'ADDITIONAL',
+                type: 'PAYMENT',
                 employeeCount: '1',
                 reason: '',
-                amount: ''
+                amount: '',
+                paymentMethod: 'UPI / GPay'
             });
             fetchAdjustments();
             dispatch(getCarpenterRecords());
+            fetchSiteAssignments();
         } catch (err) {
             toast.error(err.response?.data?.message || 'Failed to save adjustment');
         } finally {
@@ -1307,12 +1334,14 @@ const CarpenterManagement = () => {
         }
     };
 
-    const handleApproveAdjustment = async (id) => {
+    const handleApproveAdjustment = async (id, paymentMethod = null) => {
         try {
-            await axios.put(`${baseUrl}/carpenter/adjustments/${id}/approve`, {}, authHeaders);
-            toast.success('Adjustment approved & balance updated');
+            await axios.put(`${baseUrl}/carpenter/adjustments/${id}/approve`, { paymentMethod }, authHeaders);
+            toast.success('Approved & payment recorded');
+            setApprovingAdjustment(null);
             fetchAdjustments();
             dispatch(getCarpenterRecords());
+            fetchSiteAssignments();
         } catch (err) {
             toast.error(err.response?.data?.message || 'Failed to approve adjustment');
         }
@@ -1324,6 +1353,7 @@ const CarpenterManagement = () => {
             toast.success('Adjustment rejected');
             fetchAdjustments();
             dispatch(getCarpenterRecords());
+            fetchSiteAssignments();
         } catch (err) {
             toast.error(err.response?.data?.message || 'Failed to reject adjustment');
         }
@@ -1336,6 +1366,7 @@ const CarpenterManagement = () => {
             toast.success('Adjustment deleted');
             fetchAdjustments();
             dispatch(getCarpenterRecords());
+            fetchSiteAssignments();
         } catch (err) {
             toast.error(err.response?.data?.message || 'Failed to delete adjustment');
         }
@@ -1989,6 +2020,57 @@ const CarpenterManagement = () => {
                             All site work logged alerts reviewed. New logged work will alert here automatically.
                         </div>
                     )}
+
+                    {/* Pending Payment & Adjustment Requests Alert for Admin & COO */}
+                    {canCrudCarpenterHub && adjustments.filter(a => a.status === 'PENDING').length > 0 && (
+                        <div className="mt-4 pt-4 border-t-2 border-amber-200">
+                            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                                <div className="flex items-center gap-2">
+                                    <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping" />
+                                    <span className="text-xs sm:text-sm font-black uppercase tracking-wider text-rose-900">
+                                        Pending Payment / Adjustment Requests ({adjustments.filter(a => a.status === 'PENDING').length})
+                                    </span>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setPaymentHistoryView('REQUEST');
+                                        setActiveTab('CARPENTER_PAYMENTS');
+                                    }}
+                                    className="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-black uppercase shadow-xs"
+                                >
+                                    Review All in Payment History
+                                </button>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                                {adjustments.filter(a => a.status === 'PENDING').slice(0, 6).map((adj) => (
+                                    <div key={adj.id} className="p-3 bg-rose-50/70 border-2 border-rose-200 rounded-xl flex items-center justify-between gap-2">
+                                        <div className="min-w-0">
+                                            <div className="text-xs font-black text-slate-900 truncate">
+                                                {adj.carpenterRecord?.clientName} — {adj.carpenterRecord?.carpenterName}
+                                            </div>
+                                            <div className="text-[11px] font-bold text-slate-700">
+                                                {adj.type === 'PAYMENT' ? 'Payment Request' : adj.type === 'ADDITIONAL' ? 'Additional Payment' : 'Rework Payment'} • <span className="font-mono text-rose-700">{formatCurrency(adj.amount)}</span>
+                                            </div>
+                                            <div className="text-[10px] text-slate-500 truncate">
+                                                {adj.reason} {adj.requestedBy ? `• By ${adj.requestedBy}` : ''}
+                                            </div>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setApprovePaymentMethod('UPI / GPay');
+                                                setApprovingAdjustment(adj);
+                                            }}
+                                            className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-black uppercase shrink-0"
+                                        >
+                                            Approve & Pay
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
                 </div>
             )}
 
@@ -2053,7 +2135,7 @@ const CarpenterManagement = () => {
                         </span>
                     </button>
                 )}
-                {canAccessAdditionalRework && (
+                {isCarpenterManager && !canCrudCarpenterHub && (
                     <button
                         type="button"
                         onClick={() => setActiveTab('ADDITIONAL_REWORK')}
@@ -2063,8 +2145,8 @@ const CarpenterManagement = () => {
                                 : 'bg-white text-slate-800 hover:bg-slate-100 border-2 border-slate-300 shadow-xs'
                         }`}
                     >
-                        <Plus size={15} />
-                        <span>Additional & Rework</span>
+                        <Wallet size={15} />
+                        <span>Payments</span>
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
                             activeTab === 'ADDITIONAL_REWORK' ? 'bg-amber-700/60 text-white' : 'bg-slate-200 text-slate-900'
                         }`}>
@@ -2298,8 +2380,10 @@ const CarpenterManagement = () => {
                                                                                 ? Number(hubRec.leoSirRate)
                                                                                 : (recWO * 0.09);
                                                                             const recCS = Number(hubRec.cookscapeRate) || 0;
+                                                                            const recAdd = Number(hubRec.additionalWorkPayment) || 0;
+                                                                            const recRework = Number(hubRec.reworkPayment) || 0;
                                                                             const recAdv = Number(hubRec.advance) || 0;
-                                                                            const recBal = recCS - recAdv;
+                                                                            const recBal = recCS + recAdd - recRework - recAdv;
                                                                             return (
                                                                                 <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-xs font-mono">
                                                                                     <div><span className="text-slate-700 font-black font-sans text-[10px] block">WO Value</span> <strong className="text-black font-black">{formatCurrency(recWO)}</strong></div>
@@ -2382,17 +2466,19 @@ const CarpenterManagement = () => {
                                                                 >
                                                                     <Pencil size={15} />
                                                                 </button>
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={(e) => {
-                                                                        e.stopPropagation();
-                                                                        handleDeleteAssignment(item.id, projectName);
-                                                                    }}
-                                                                    className="p-1.5 text-slate-700 hover:text-rose-700 hover:bg-rose-100 rounded-xl transition-colors"
-                                                                    title="Delete Site Project"
-                                                                >
-                                                                    <Trash2 size={15} />
-                                                                </button>
+                                                                {canCrudCarpenterHub && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={(e) => {
+                                                                            e.stopPropagation();
+                                                                            handleDeleteAssignment(item.id, projectName);
+                                                                        }}
+                                                                        className="p-1.5 text-slate-700 hover:text-rose-700 hover:bg-rose-100 rounded-xl transition-colors"
+                                                                        title="Delete Site Project"
+                                                                    >
+                                                                        <Trash2 size={15} />
+                                                                    </button>
+                                                                )}
                                                             </>
                                                         )}
                                                     </div>
@@ -2902,7 +2988,190 @@ const CarpenterManagement = () => {
                         </div>
                     </div>
 
-                    {/* Carpenter-wise Grouped Cards */}
+                    {/* All / Request / Paid Sub-Tabs + Direct Pay */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border-2 border-slate-200 shadow-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                            {[
+                                { id: 'ALL', label: `Carpenter Ledger (${filteredCarpenterPaymentLedger.length})` },
+                                { id: 'REQUEST', label: `Request (${adjustments.filter(a => a.status === 'PENDING').length})` },
+                                { id: 'PAID', label: `Paid History (${adjustments.filter(a => a.status === 'APPROVED' || a.status === 'REJECTED').length})` }
+                            ].map((sub) => (
+                                <button
+                                    key={sub.id}
+                                    type="button"
+                                    onClick={() => setPaymentHistoryView(sub.id)}
+                                    className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all border-2 ${
+                                        paymentHistoryView === sub.id
+                                            ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                    }`}
+                                >
+                                    {sub.label}
+                                </button>
+                            ))}
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setAdjustmentForm({
+                                    carpenterRecordId: '',
+                                    type: 'PAYMENT',
+                                    employeeCount: '1',
+                                    reason: '',
+                                    amount: '',
+                                    paymentMethod: 'UPI / GPay'
+                                });
+                                setShowAdjustmentModal(true);
+                            }}
+                            className="inline-flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black uppercase shadow-xs shrink-0"
+                        >
+                            <Plus size={15} />
+                            <span>Direct Pay Carpenter</span>
+                        </button>
+                    </div>
+
+                    {/* Requests & Paid Transactions Log (Only shown in REQUEST or PAID view, never stacked above Ledger) */}
+                    {paymentHistoryView !== 'ALL' && (
+                    <div className="bg-white rounded-2xl border-2 border-slate-300 shadow-sm overflow-hidden">
+                        <div className="px-4 py-3 bg-slate-100 border-b-2 border-slate-200 flex items-center justify-between">
+                            <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-slate-900">
+                                {paymentHistoryView === 'REQUEST' ? 'Pending Payment & Adjustment Requests' :
+                                 paymentHistoryView === 'PAID' ? 'Paid & Rejected History' :
+                                 'All Payment & Adjustment Activity'}
+                            </h3>
+                        </div>
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-left border-collapse text-sm">
+                                <thead className="bg-slate-50 border-b border-slate-200 text-slate-800 uppercase tracking-wider text-xs font-black">
+                                    <tr>
+                                        <th className="py-2.5 px-4">Date</th>
+                                        <th className="py-2.5 px-4">Type</th>
+                                        <th className="py-2.5 px-4">Client / Site</th>
+                                        <th className="py-2.5 px-4">Carpenter</th>
+                                        <th className="py-2.5 px-4">Reason / Details</th>
+                                        <th className="py-2.5 px-4 text-center">Paid Through</th>
+                                        <th className="py-2.5 px-4 text-center">Status</th>
+                                        <th className="py-2.5 px-4 text-right">Amount (₹)</th>
+                                        <th className="py-2.5 px-4 text-right">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-200">
+                                    {(() => {
+                                        const viewList = adjustments.filter((a) => {
+                                            if (paymentHistoryView === 'REQUEST') return a.status === 'PENDING';
+                                            if (paymentHistoryView === 'PAID') return a.status === 'APPROVED' || a.status === 'REJECTED';
+                                            return true;
+                                        }).filter((a) => {
+                                            if (selectedPaymentCarpenter !== 'ALL') {
+                                                return (a.carpenterRecord?.carpenterName || '').toLowerCase() === selectedPaymentCarpenter.toLowerCase();
+                                            }
+                                            return true;
+                                        });
+                                        if (viewList.length === 0) {
+                                            return (
+                                                <tr>
+                                                    <td colSpan={9} className="py-8 text-center text-xs font-bold text-slate-500">
+                                                        No records found in {paymentHistoryView.toLowerCase()} view.
+                                                    </td>
+                                                </tr>
+                                            );
+                                        }
+                                        return viewList.map((adj) => (
+                                            <tr key={adj.id} className="hover:bg-slate-50">
+                                                <td className="py-2.5 px-4 text-xs font-mono font-bold text-slate-600 whitespace-nowrap">
+                                                    {adj.createdAt ? new Date(adj.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}
+                                                </td>
+                                                <td className="py-2.5 px-4">
+                                                    <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase ${
+                                                        adj.type === 'ADDITIONAL' ? 'bg-emerald-100 text-emerald-900' :
+                                                        adj.type === 'PAYMENT' ? 'bg-blue-100 text-blue-900' :
+                                                        'bg-rose-100 text-rose-900'
+                                                    }`}>
+                                                        {adj.type === 'ADDITIONAL' ? 'Additional' : adj.type === 'PAYMENT' ? 'Payment' : 'Rework'}
+                                                    </span>
+                                                </td>
+                                                <td className="py-2.5 px-4 font-bold text-slate-900">
+                                                    {adj.carpenterRecord?.clientName} — {adj.carpenterRecord?.siteName}
+                                                </td>
+                                                <td className="py-2.5 px-4 font-bold text-slate-700">
+                                                    {adj.carpenterRecord?.carpenterName}
+                                                </td>
+                                                <td className="py-2.5 px-4 text-xs text-slate-700">
+                                                    <div className="font-semibold">{adj.reason || '—'}</div>
+                                                    <div className="text-[10px] text-slate-400">
+                                                        {adj.requestedBy ? `Req: ${adj.requestedBy}` : ''}
+                                                        {adj.approvedBy ? ` • ${adj.status === 'REJECTED' ? 'Rejected by' : 'Paid/Appr'}: ${adj.approvedBy}` : ''}
+                                                    </div>
+                                                </td>
+                                                <td className="py-2.5 px-4 text-center">
+                                                    {adj.status === 'APPROVED' && adj.paymentMethod ? (
+                                                        <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-300 text-slate-800 text-[10px] font-black uppercase">
+                                                            {adj.paymentMethod}
+                                                        </span>
+                                                    ) : (
+                                                        <span className="text-xs text-slate-400">—</span>
+                                                    )}
+                                                </td>
+                                                <td className="py-2.5 px-4 text-center">
+                                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                                                        adj.status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800' :
+                                                        adj.status === 'REJECTED' ? 'bg-rose-100 text-rose-800' :
+                                                        'bg-amber-100 text-amber-800'
+                                                    }`}>
+                                                        {adj.status || 'APPROVED'}
+                                                    </span>
+                                                </td>
+                                                <td className={`py-2.5 px-4 text-right font-mono font-black ${
+                                                    adj.type === 'ADDITIONAL' ? 'text-emerald-700' :
+                                                    adj.type === 'PAYMENT' ? 'text-blue-700' :
+                                                    'text-rose-700'
+                                                }`}>
+                                                    {adj.type === 'ADDITIONAL' ? `+${formatCurrency(adj.amount)}` : adj.type === 'PAYMENT' ? formatCurrency(adj.amount) : `−${formatCurrency(adj.amount)}`}
+                                                </td>
+                                                <td className="py-2.5 px-4 text-right">
+                                                    <div className="inline-flex items-center gap-1">
+                                                        {adj.status === 'PENDING' && (
+                                                            <>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        setApprovePaymentMethod('UPI / GPay');
+                                                                        setApprovingAdjustment(adj);
+                                                                    }}
+                                                                    className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-black uppercase"
+                                                                >
+                                                                    Approve & Pay
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleRejectAdjustment(adj.id)}
+                                                                    className="px-2 py-1 bg-slate-500 hover:bg-slate-600 text-white rounded-lg text-[10px] font-black uppercase"
+                                                                >
+                                                                    Reject
+                                                                </button>
+                                                            </>
+                                                        )}
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleDeleteAdjustment(adj.id)}
+                                                            className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg"
+                                                            title="Delete"
+                                                        >
+                                                            <Trash2 size={14} />
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        ));
+                                    })()}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    )}
+
+                    {/* Carpenter-wise Grouped Cards (Only shown in ALL / Ledger view) */}
+                    {paymentHistoryView === 'ALL' && (
                     <div className="space-y-6">
                         {filteredCarpenterPaymentLedger.map((carpenter) => {
                             const hasOverdraw = carpenter.totalBalance < 0;
@@ -3065,12 +3334,26 @@ const CarpenterManagement = () => {
                                                             <td className="py-2.5 px-3 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                                                                 <button
                                                                     type="button"
-                                                                    onClick={() => handleOpenRecordAdvance(site, carpenter.carpenterName)}
-                                                                    className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-black shadow-xs transition-all flex items-center gap-1 mx-auto"
-                                                                    title="Record Advance / Payment for this site"
+                                                                    onClick={() => {
+                                                                        if (site.recordId) {
+                                                                            setAdjustmentForm({
+                                                                                carpenterRecordId: String(site.recordId),
+                                                                                type: 'PAYMENT',
+                                                                                employeeCount: '1',
+                                                                                reason: '',
+                                                                                amount: '',
+                                                                                paymentMethod: 'UPI / GPay'
+                                                                            });
+                                                                            setShowAdjustmentModal(true);
+                                                                        } else {
+                                                                            handleOpenRecordAdvance(site, carpenter.carpenterName);
+                                                                        }
+                                                                    }}
+                                                                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-black shadow-xs transition-all flex items-center gap-1 mx-auto"
+                                                                    title="Pay Carpenter for this site"
                                                                 >
                                                                     <Plus size={13} />
-                                                                    <span>+ Advance</span>
+                                                                    <span>Pay</span>
                                                                 </button>
                                                             </td>
                                                         </tr>
@@ -3093,6 +3376,7 @@ const CarpenterManagement = () => {
                             </div>
                         )}
                     </div>
+                    )}
                 </div>
             )}
 
@@ -3391,7 +3675,7 @@ const CarpenterManagement = () => {
                                     <div className="flex items-center gap-3">
                                         <input
                                             type="range"
-                                            min={editingDailyLog ? 0 : (targetAssignmentForLog?.progressPercentage || 0)}
+                                            min="0"
                                             max="100"
                                             step="1"
                                             value={dailyLogForm.progressPercentage}
@@ -3792,8 +4076,10 @@ const CarpenterManagement = () => {
                                                                 ? Number(linkedHub.leoSirRate)
                                                                 : (dWO * 0.09);
                                                             const dCS = Number(linkedHub.cookscapeRate) || 0;
+                                                            const dAdd = Number(linkedHub.additionalWorkPayment) || 0;
+                                                            const dRework = Number(linkedHub.reworkPayment) || 0;
                                                             const dAdv = Number(linkedHub.advance) || 0;
-                                                            const dBal = dCS - dAdv;
+                                                            const dBal = dCS + dAdd - dRework - dAdv;
                                                             return (
                                                                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-1 text-xs">
                                                                     <div>
@@ -4127,21 +4413,78 @@ const CarpenterManagement = () => {
             {/* MODAL 4: ADD / EDIT CARPENTER HUB RECORD                  */}
             {/* ========================================================= */}
             <AnimatePresence>
-                {activeTab === 'ADDITIONAL_REWORK' && canAccessAdditionalRework && (
+                {activeTab === 'ADDITIONAL_REWORK' && isCarpenterManager && !canCrudCarpenterHub && (
                     <div className="space-y-4">
+                        {/* Detailed Summary KPI Cards for Carpenter Management */}
+                        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                            <div className="bg-white p-4 rounded-2xl border-2 border-slate-200 shadow-xs">
+                                <span className="text-[11px] font-black uppercase tracking-wider text-slate-600">Total Requests</span>
+                                <div className="text-xl font-mono font-black text-slate-900 mt-1">{adjustments.length}</div>
+                                <span className="text-[10px] text-slate-500 font-bold">All submitted entries</span>
+                            </div>
+                            <div className="bg-amber-50/70 p-4 rounded-2xl border-2 border-amber-200 shadow-xs">
+                                <span className="text-[11px] font-black uppercase tracking-wider text-amber-900">Pending Review</span>
+                                <div className="text-xl font-mono font-black text-amber-800 mt-1">
+                                    {formatCurrency(adjustments.filter(a => a.status === 'PENDING').reduce((s, a) => s + (Number(a.amount) || 0), 0))}
+                                </div>
+                                <span className="text-[10px] text-amber-700 font-bold">{adjustments.filter(a => a.status === 'PENDING').length} awaiting COO/Admin</span>
+                            </div>
+                            <div className="bg-emerald-50/70 p-4 rounded-2xl border-2 border-emerald-200 shadow-xs">
+                                <span className="text-[11px] font-black uppercase tracking-wider text-emerald-900">Approved & Paid</span>
+                                <div className="text-xl font-mono font-black text-emerald-700 mt-1">
+                                    {formatCurrency(adjustments.filter(a => a.status === 'APPROVED' && a.type === 'PAYMENT').reduce((s, a) => s + (Number(a.amount) || 0), 0))}
+                                </div>
+                                <span className="text-[10px] text-emerald-700 font-bold">{adjustments.filter(a => a.status === 'APPROVED' && a.type === 'PAYMENT').length} payments disbursed</span>
+                            </div>
+                            <div className="bg-blue-50/70 p-4 rounded-2xl border-2 border-blue-200 shadow-xs">
+                                <span className="text-[11px] font-black uppercase tracking-wider text-blue-900">Additional / Rework</span>
+                                <div className="text-sm font-mono font-black mt-1">
+                                    <span className="text-emerald-700">+{formatCurrency(adjustments.filter(a => a.status === 'APPROVED' && a.type === 'ADDITIONAL').reduce((s, a) => s + (Number(a.amount) || 0), 0))}</span>
+                                    {' / '}
+                                    <span className="text-rose-700">−{formatCurrency(adjustments.filter(a => a.status === 'APPROVED' && a.type === 'REWORK').reduce((s, a) => s + (Number(a.amount) || 0), 0))}</span>
+                                </div>
+                                <span className="text-[10px] text-blue-700 font-bold">Approved adjustments</span>
+                            </div>
+                        </div>
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border-2 border-slate-200 shadow-xs">
                             <div>
-                                <h2 className="text-base sm:text-lg font-black text-slate-900">Additional Work & Rework Log</h2>
-                                <p className="text-xs text-slate-500 font-medium">Track extra employee count for additional work and reasons for rework deductions. Totals sync automatically to Carpenter Hub.</p>
+                                <h2 className="text-base sm:text-lg font-black text-slate-900">Payments & Requests</h2>
+                                <p className="text-xs text-slate-500 font-medium">Request Payment, Additional Payment, or Rework Payment. Status updates automatically when COO/Admin approves.</p>
                             </div>
                             <button
                                 type="button"
-                                onClick={() => setShowAdjustmentModal(true)}
+                                onClick={() => {
+                                    setAdjustmentForm({ ...adjustmentForm, type: adjustmentTypeFilter !== 'ALL' ? adjustmentTypeFilter : 'PAYMENT' });
+                                    setShowAdjustmentModal(true);
+                                }}
                                 className="inline-flex items-center gap-2 px-4 py-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs sm:text-sm font-black shadow-sm transition-all shrink-0"
                             >
                                 <Plus size={16} />
-                                <span>Add Additional / Rework</span>
+                                <span>New Payment Request</span>
                             </button>
+                        </div>
+
+                        {/* Category Filter Tags */}
+                        <div className="flex flex-wrap items-center gap-2">
+                            {[
+                                { id: 'ALL', label: 'All' },
+                                { id: 'PAYMENT', label: 'Payment' },
+                                { id: 'ADDITIONAL', label: 'Additional Payment' },
+                                { id: 'REWORK', label: 'Rework Payment' }
+                            ].map((tag) => (
+                                <button
+                                    key={tag.id}
+                                    type="button"
+                                    onClick={() => setAdjustmentTypeFilter(tag.id)}
+                                    className={`px-3.5 py-1.5 rounded-full text-xs font-black uppercase tracking-wider transition-all border ${
+                                        adjustmentTypeFilter === tag.id
+                                            ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                                    }`}
+                                >
+                                    {tag.label}
+                                </button>
+                            ))}
                         </div>
 
                         <div className="bg-white rounded-2xl border-2 border-slate-300 shadow-md overflow-hidden">
@@ -4154,30 +4497,32 @@ const CarpenterManagement = () => {
                                             <th className="py-3 px-4">Carpenter</th>
                                             <th className="py-3 px-4 text-center">Employees</th>
                                             <th className="py-3 px-4">Reason / Description</th>
+                                            <th className="py-3 px-4 text-center">Paid Through</th>
                                             <th className="py-3 px-4 text-center">Status</th>
                                             <th className="py-3 px-4 text-right">Amount (₹)</th>
-                                            <th className="py-3 px-4 text-right">Action</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-200">
                                         {adjustmentsLoading ? (
                                             <tr>
-                                                <td colSpan={7} className="py-8 text-center text-slate-500 font-bold">Loading adjustments...</td>
+                                                <td colSpan={8} className="py-8 text-center text-slate-500 font-bold">Loading payments...</td>
                                             </tr>
-                                        ) : adjustments.length === 0 ? (
+                                        ) : adjustments.filter(a => adjustmentTypeFilter === 'ALL' || a.type === adjustmentTypeFilter).length === 0 ? (
                                             <tr>
-                                                <td colSpan={7} className="py-8 text-center text-slate-500 font-bold">No additional work or rework entries yet.</td>
+                                                <td colSpan={8} className="py-8 text-center text-slate-500 font-bold">No payment entries yet.</td>
                                             </tr>
                                         ) : (
-                                            adjustments.map((adj) => (
+                                            adjustments
+                                                .filter(a => adjustmentTypeFilter === 'ALL' || a.type === adjustmentTypeFilter)
+                                                .map((adj) => (
                                                 <tr key={adj.id} className="hover:bg-slate-50">
                                                     <td className="py-3 px-4">
-                                                        <span className={`px-2.5 py-1 rounded-lg text-xs font-black uppercase ${
+                                                        <span className={`px-2.5 py-1 rounded-full text-xs font-black uppercase ${
                                                             adj.type === 'ADDITIONAL' ? 'bg-emerald-100 text-emerald-900' :
                                                             adj.type === 'PAYMENT' ? 'bg-blue-100 text-blue-900' :
                                                             'bg-rose-100 text-rose-900'
                                                         }`}>
-                                                            {adj.type === 'ADDITIONAL' ? 'Additional Work (+)' : adj.type === 'PAYMENT' ? 'Payment Request' : 'Rework (−)'}
+                                                            {adj.type === 'ADDITIONAL' ? 'Additional Payment' : adj.type === 'PAYMENT' ? 'Payment' : 'Rework Payment'}
                                                         </span>
                                                     </td>
                                                     <td className="py-3 px-4 font-bold text-slate-900">
@@ -4191,51 +4536,35 @@ const CarpenterManagement = () => {
                                                     </td>
                                                     <td className="py-3 px-4 text-slate-700 font-medium">
                                                         <div>{adj.reason || '—'}</div>
-                                                        {adj.requestedBy && <div className="text-[10px] text-slate-400">By: {adj.requestedBy}</div>}
+                                                        <div className="text-[10px] text-slate-400">
+                                                            {adj.requestedBy ? `Req: ${adj.requestedBy}` : ''}
+                                                            {adj.approvedBy ? ` • ${adj.status === 'REJECTED' ? 'Rejected by' : 'Paid/Appr'}: ${adj.approvedBy}` : ''}
+                                                        </div>
+                                                    </td>
+                                                    <td className="py-3 px-4 text-center">
+                                                        {adj.status === 'APPROVED' && adj.paymentMethod ? (
+                                                            <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-300 text-slate-800 text-[10px] font-black uppercase">
+                                                                {adj.paymentMethod}
+                                                            </span>
+                                                        ) : (
+                                                            <span className="text-xs text-slate-400">—</span>
+                                                        )}
                                                     </td>
                                                     <td className="py-3 px-4 text-center">
                                                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
                                                             adj.status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800' :
-                                                            adj.status === 'REJECTED' ? 'bg-slate-200 text-slate-700' :
+                                                            adj.status === 'REJECTED' ? 'bg-rose-100 text-rose-800' :
                                                             'bg-amber-100 text-amber-800'
                                                         }`}>
                                                             {adj.status || 'APPROVED'}
                                                         </span>
                                                     </td>
-                                                    <td className={`py-3 px-4 text-right font-mono font-black ${adj.type === 'ADDITIONAL' ? 'text-emerald-700' : 'text-rose-700'}`}>
-                                                        {adj.type === 'ADDITIONAL' ? `+${formatCurrency(adj.amount)}` : `−${formatCurrency(adj.amount)}`}
-                                                    </td>
-                                                    <td className="py-3 px-4 text-right">
-                                                        <div className="inline-flex items-center gap-1">
-                                                            {adj.status === 'PENDING' && canCrudCarpenterHub && (
-                                                                <>
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => handleApproveAdjustment(adj.id)}
-                                                                        className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-black uppercase"
-                                                                        title="Approve"
-                                                                    >
-                                                                        Approve
-                                                                    </button>
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => handleRejectAdjustment(adj.id)}
-                                                                        className="px-2 py-1 bg-slate-500 hover:bg-slate-600 text-white rounded-lg text-[10px] font-black uppercase"
-                                                                        title="Reject"
-                                                                    >
-                                                                        Reject
-                                                                    </button>
-                                                                </>
-                                                            )}
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => handleDeleteAdjustment(adj.id)}
-                                                                className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                                                                title="Delete entry"
-                                                            >
-                                                                <Trash2 size={15} />
-                                                            </button>
-                                                        </div>
+                                                    <td className={`py-3 px-4 text-right font-mono font-black ${
+                                                        adj.type === 'ADDITIONAL' ? 'text-emerald-700' :
+                                                        adj.type === 'PAYMENT' ? 'text-blue-700' :
+                                                        'text-rose-700'
+                                                    }`}>
+                                                        {adj.type === 'ADDITIONAL' ? `+${formatCurrency(adj.amount)}` : adj.type === 'PAYMENT' ? formatCurrency(adj.amount) : `−${formatCurrency(adj.amount)}`}
                                                     </td>
                                                 </tr>
                                             ))
@@ -4257,8 +4586,8 @@ const CarpenterManagement = () => {
                         >
                             <div className="px-4 py-3.5 sm:px-6 sm:py-5 border-b border-slate-100 flex items-center justify-between bg-amber-50/60 shrink-0">
                                 <div>
-                                    <h3 className="font-black text-slate-900 text-sm sm:text-base">Log Additional Work / Rework</h3>
-                                    <p className="text-xs text-slate-500">Automatically updates Carpenter Hub balance</p>
+                                    <h3 className="font-black text-slate-900 text-sm sm:text-base">New Payment Request</h3>
+                                    <p className="text-xs text-slate-500">Select Payment, Additional Payment, or Rework Payment</p>
                                 </div>
                                 <button
                                     type="button"
@@ -4270,16 +4599,27 @@ const CarpenterManagement = () => {
                             </div>
                             <form onSubmit={handleAdjustmentSubmit} className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1">
                                 <div>
-                                    <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">Type *</label>
-                                    <select
-                                        value={adjustmentForm.type}
-                                        onChange={(e) => setAdjustmentForm({ ...adjustmentForm, type: e.target.value })}
-                                        className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-slate-900 outline-none"
-                                    >
-                                        <option value="ADDITIONAL">Additional Work (+)</option>
-                                        <option value="REWORK">Rework Deduction (−)</option>
-                                        <option value="PAYMENT">Payment Request (Advance)</option>
-                                    </select>
+                                    <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-2">Payment Type *</label>
+                                    <div className="flex flex-wrap gap-2">
+                                        {[
+                                            { id: 'PAYMENT', label: 'Payment', activeClass: 'bg-blue-600 text-white border-blue-600' },
+                                            { id: 'ADDITIONAL', label: 'Additional Payment', activeClass: 'bg-emerald-600 text-white border-emerald-600' },
+                                            { id: 'REWORK', label: 'Rework Payment', activeClass: 'bg-rose-600 text-white border-rose-600' }
+                                        ].map((tag) => (
+                                            <button
+                                                key={tag.id}
+                                                type="button"
+                                                onClick={() => setAdjustmentForm({ ...adjustmentForm, type: tag.id })}
+                                                className={`px-3.5 py-2 rounded-full text-xs font-black uppercase tracking-wider border-2 transition-all ${
+                                                    adjustmentForm.type === tag.id
+                                                        ? `${tag.activeClass} shadow-sm`
+                                                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                                }`}
+                                            >
+                                                {tag.label}
+                                            </button>
+                                        ))}
+                                    </div>
                                 </div>
                                 <div>
                                     <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">Site / Carpenter *</label>
@@ -4312,14 +4652,24 @@ const CarpenterManagement = () => {
                                 )}
                                 <div>
                                     <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
-                                        {adjustmentForm.type === 'ADDITIONAL' ? 'Work Description *' : 'Rework Reason *'}
+                                        {adjustmentForm.type === 'ADDITIONAL'
+                                            ? 'Work Description *'
+                                            : adjustmentForm.type === 'PAYMENT'
+                                            ? 'Payment Remarks / Work Stage *'
+                                            : 'Rework Reason *'}
                                     </label>
                                     <input
                                         type="text"
                                         required
                                         value={adjustmentForm.reason}
                                         onChange={(e) => setAdjustmentForm({ ...adjustmentForm, reason: e.target.value })}
-                                        placeholder={adjustmentForm.type === 'ADDITIONAL' ? 'e.g. Extra loft & wardrobe framing' : 'e.g. Wrong shutter alignment'}
+                                        placeholder={
+                                            adjustmentForm.type === 'ADDITIONAL'
+                                                ? 'e.g. Extra loft & wardrobe framing'
+                                                : adjustmentForm.type === 'PAYMENT'
+                                                ? 'e.g. 50% work completed advance'
+                                                : 'e.g. Wrong shutter alignment'
+                                        }
                                         className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-semibold outline-none"
                                     />
                                 </div>
@@ -4336,6 +4686,21 @@ const CarpenterManagement = () => {
                                         className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-mono font-black outline-none"
                                     />
                                 </div>
+                                {canCrudCarpenterHub && (
+                                    <div>
+                                        <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">Paid Through (Direct Pay / Approval)</label>
+                                        <select
+                                            value={adjustmentForm.paymentMethod}
+                                            onChange={(e) => setAdjustmentForm({ ...adjustmentForm, paymentMethod: e.target.value })}
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-slate-900 outline-none"
+                                        >
+                                            <option value="UPI / GPay">UPI / GPay</option>
+                                            <option value="Bank Transfer">Bank Transfer / NEFT</option>
+                                            <option value="Cash">Cash</option>
+                                            <option value="Cheque">Cheque</option>
+                                        </select>
+                                    </div>
+                                )}
                                 <div className="flex justify-end gap-2 pt-2">
                                     <button
                                         type="button"
@@ -4353,6 +4718,68 @@ const CarpenterManagement = () => {
                                     </button>
                                 </div>
                             </form>
+                        </motion.div>
+                    </div>
+                )}
+
+                {approvingAdjustment && (
+                    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
+                        <motion.div
+                            initial={{ opacity: 0, scale: 0.95 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            exit={{ opacity: 0, scale: 0.95 }}
+                            className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-100 w-full max-w-md overflow-hidden"
+                        >
+                            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-emerald-50/70">
+                                <div>
+                                    <h3 className="font-black text-slate-900 text-sm sm:text-base">Approve & Record Payment</h3>
+                                    <p className="text-xs text-slate-500">
+                                        {approvingAdjustment.carpenterRecord?.clientName} • {approvingAdjustment.carpenterRecord?.carpenterName}
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setApprovingAdjustment(null)}
+                                    className="p-2 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100"
+                                >
+                                    <X size={18} />
+                                </button>
+                            </div>
+                            <div className="p-5 space-y-4">
+                                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
+                                    <span className="text-xs font-bold text-slate-600 uppercase">Amount</span>
+                                    <span className="text-base font-mono font-black text-emerald-700">{formatCurrency(approvingAdjustment.amount)}</span>
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">Paid Through *</label>
+                                    <select
+                                        value={approvePaymentMethod}
+                                        onChange={(e) => setApprovePaymentMethod(e.target.value)}
+                                        className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-slate-900 outline-none"
+                                    >
+                                        <option value="UPI / GPay">UPI / GPay</option>
+                                        <option value="Bank Transfer">Bank Transfer / NEFT</option>
+                                        <option value="Cash">Cash</option>
+                                        <option value="Cheque">Cheque</option>
+                                    </select>
+                                </div>
+                                <div className="flex justify-end gap-2 pt-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setApprovingAdjustment(null)}
+                                        className="px-4 py-2 rounded-xl border-2 border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                                    >
+                                        Cancel
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleApproveAdjustment(approvingAdjustment.id, approvePaymentMethod)}
+                                        className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-sm"
+                                    >
+                                        Confirm & Pay
+                                    </button>
+                                </div>
+                            </div>
                         </motion.div>
                     </div>
                 )}
@@ -5001,8 +5428,8 @@ const CarpenterManagement = () => {
                                     </div>
                                     <div className="flex justify-between pt-1 border-t border-slate-200">
                                         <span className="font-bold text-slate-600">Current Balance:</span>
-                                        <span className={`font-mono font-black ${(advancePaymentForm.currentCookscapeRate - advancePaymentForm.currentAdvance) < 0 ? 'text-rose-700' : 'text-emerald-800'}`}>
-                                            {formatCurrency(advancePaymentForm.currentCookscapeRate - advancePaymentForm.currentAdvance)}
+                                        <span className={`font-mono font-black ${((advancePaymentForm.currentCookscapeRate + (advancePaymentForm.currentAdditionalWork || 0) - (advancePaymentForm.currentRework || 0)) - advancePaymentForm.currentAdvance) < 0 ? 'text-rose-700' : 'text-emerald-800'}`}>
+                                            {formatCurrency((advancePaymentForm.currentCookscapeRate + (advancePaymentForm.currentAdditionalWork || 0) - (advancePaymentForm.currentRework || 0)) - advancePaymentForm.currentAdvance)}
                                         </span>
                                     </div>
                                 </div>
@@ -5023,7 +5450,7 @@ const CarpenterManagement = () => {
                                     />
                                     {advancePaymentForm.additionalPayment && Number(advancePaymentForm.additionalPayment) > 0 && (() => {
                                         const nextAdv = advancePaymentForm.currentAdvance + (Number(advancePaymentForm.additionalPayment) || 0);
-                                        const nextBal = advancePaymentForm.currentCookscapeRate - nextAdv;
+                                        const nextBal = (advancePaymentForm.currentCookscapeRate + (advancePaymentForm.currentAdditionalWork || 0) - (advancePaymentForm.currentRework || 0)) - nextAdv;
                                         return (
                                             <div className="mt-2 p-2.5 bg-amber-50 rounded-xl border border-amber-300 text-xs space-y-1 font-bold">
                                                 <div className="flex justify-between items-center">

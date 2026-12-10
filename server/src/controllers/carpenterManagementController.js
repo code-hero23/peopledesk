@@ -529,8 +529,8 @@ const changeCarpenter = async (req, res) => {
 // @route   DELETE /api/carpenter-management/assignments/:id
 // @access  Private
 const deleteAssignment = async (req, res) => {
-    if (!isAuthorized(req.user)) {
-        return res.status(403).json({ message: 'Not authorized' });
+    if (!isAdmin(req.user) && !isChiefExecutive(req.user)) {
+        return res.status(403).json({ message: 'Only Admin or COO can delete site assignments.' });
     }
     await ensureTables();
     try {
