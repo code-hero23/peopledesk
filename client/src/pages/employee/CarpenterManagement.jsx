@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { motion, AnimatePresence } from 'framer-motion';
 import axios from 'axios';
@@ -6,6 +6,7 @@ import * as XLSX from 'xlsx';
 import { toast } from 'react-toastify';
 import {
     Hammer,
+    BarChart3,
     Plus,
     Search,
     Calendar,
@@ -249,7 +250,12 @@ const CarpenterManagement = () => {
     const [adjustments, setAdjustments] = useState([]);
     const [adjustmentsLoading, setAdjustmentsLoading] = useState(false);
     const [adjustmentTypeFilter, setAdjustmentTypeFilter] = useState('ALL');
+    const [carpenterPaySearch, setCarpenterPaySearch] = useState('');
     const [paymentHistoryView, setPaymentHistoryView] = useState('ALL'); // 'ALL' | 'REQUEST' | 'PAID'
+    const [showProjectSpendModal, setShowProjectSpendModal] = useState(false);
+    const [projectSpendSearch, setProjectSpendSearch] = useState('');
+    const [projectSpendCarpenterFilter, setProjectSpendCarpenterFilter] = useState('ALL');
+    const [expandedSpendProjectId, setExpandedSpendProjectId] = useState(null);
     const [showAdjustmentModal, setShowAdjustmentModal] = useState(false);
     const [approvingAdjustment, setApprovingAdjustment] = useState(null);
     const [approvePaymentMethod, setApprovePaymentMethod] = useState('UPI / GPay');
@@ -388,7 +394,7 @@ const CarpenterManagement = () => {
     useEffect(() => {
         if (user?.token) {
             fetchSiteAssignments();
-            if (canCrudCarpenterHub) {
+            if (canAccessAdditionalRework) {
                 dispatch(getCarpenterRecords());
                 fetchAdjustments();
             }
@@ -535,7 +541,7 @@ const CarpenterManagement = () => {
 
             setShowAssignModal(false);
             fetchSiteAssignments();
-            if (canCrudCarpenterHub) {
+            if (canAccessAdditionalRework) {
                 dispatch(getCarpenterRecords());
                 fetchAdjustments();
             }
@@ -688,7 +694,7 @@ const CarpenterManagement = () => {
             setShowDailyLogModal(false);
             setEditingDailyLog(null);
             fetchSiteAssignments();
-            if (canCrudCarpenterHub) {
+            if (canAccessAdditionalRework) {
                 dispatch(getCarpenterRecords());
                 fetchAdjustments();
             }
@@ -719,7 +725,7 @@ const CarpenterManagement = () => {
                 openDetailsModal(activeAssignmentDetails.id);
             }
             fetchSiteAssignments();
-            if (canCrudCarpenterHub) {
+            if (canAccessAdditionalRework) {
                 dispatch(getCarpenterRecords());
                 fetchAdjustments();
             }
@@ -800,7 +806,7 @@ const CarpenterManagement = () => {
                 openDetailsModal(activeAssignmentDetails.id);
             }
             fetchSiteAssignments();
-            if (canCrudCarpenterHub) {
+            if (canAccessAdditionalRework) {
                 dispatch(getCarpenterRecords());
                 fetchAdjustments();
             }
@@ -1372,6 +1378,125 @@ const CarpenterManagement = () => {
         }
     };
 
+    const projectSpendRows = useMemo(() => {
+        const searchLower = projectSpendSearch.trim().toLowerCase();
+        return (carpenterRecords || [])
+            .map((r) => {
+                const wo = Number(r.workOrderValue) || 0;
+                const cs = Number(r.cookscapeRate) || 0;
+                const addWork = Number(r.additionalWorkPayment) || 0;
+                const rework = Number(r.reworkPayment) || 0;
+                const adv = Number(r.advance) || 0;
+                const bal = cs + addWork - rework - adv;
+                const recAdjustments = (adjustments || []).filter((a) => a.carpenterRecordId === r.id);
+                const pendingAmt = recAdjustments
+                    .filter((a) => a.status === 'PENDING' && a.type === 'PAYMENT')
+                    .reduce((s, a) => s + (Number(a.amount) || 0), 0);
+                const approvedPaymentsCount = recAdjustments.filter((a) => a.status === 'APPROVED' && a.type === 'PAYMENT').length;
+                return {
+                    ...r,
+                    workOrderValue: wo,
+                    cookscapeRate: cs,
+                    additionalWorkPayment: addWork,
+                    reworkPayment: rework,
+                    advance: adv,
+                    balance: bal,
+                    pendingAmt,
+                    approvedPaymentsCount,
+                    recAdjustments
+                };
+            })
+            .filter((r) => {
+                if (projectSpendCarpenterFilter !== 'ALL') {
+                    if ((r.carpenterName || '').toLowerCase() !== projectSpendCarpenterFilter.toLowerCase()) return false;
+                }
+                if (searchLower) {
+                    const text = `${r.clientName || ''} ${r.siteName || ''} ${r.carpenterName || ''} ${r.aeName || ''}`.toLowerCase();
+                    if (!text.includes(searchLower)) return false;
+                }
+                return true;
+            });
+    }, [carpenterRecords, adjustments, projectSpendSearch, projectSpendCarpenterFilter]);
+
+    const handleExportProjectSpend = () => {
+        if (projectSpendRows.length === 0) {
+            toast.info('No project spend data to export');
+            return;
+        }
+        const rows = projectSpendRows.map((r, idx) => ({
+            '#': idx + 1,
+            'Client Name': r.clientName || '',
+            'Site Name': r.siteName || '',
+            'Carpenter': r.carpenterName || '',
+            'AE Name': r.aeName || '',
+            'Paid Entries': r.approvedPaymentsCount,
+            'Total Spent So Far (₹)': r.advance
+        }));
+        const ws = XLSX.utils.json_to_sheet(rows);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Project Spend');
+        XLSX.writeFile(wb, `Project_Spend_Report_${new Date().toISOString().split('T')[0]}.xlsx`);
+        toast.success('Project spend report exported');
+    };
+
+    const handleExportAdjustmentsList = (list, filenamePrefix = 'Carpenter_Payments') => {
+        if (!list || list.length === 0) {
+            toast.info('No records to export');
+            return;
+        }
+        const rows = list.map((adj, idx) => ({
+            '#': idx + 1,
+            'Date': adj.createdAt ? new Date(adj.createdAt).toLocaleDateString('en-IN') : '',
+            'Type': adj.type === 'ADDITIONAL' ? 'Additional Payment' : adj.type === 'PAYMENT' ? 'Payment' : 'Rework Payment',
+            'Client': adj.carpenterRecord?.clientName || '',
+            'Site': adj.carpenterRecord?.siteName || '',
+            'Carpenter': adj.carpenterRecord?.carpenterName || '',
+            'Employees': adj.type === 'ADDITIONAL' ? adj.employeeCount : '',
+            'Reason / Description': adj.reason || '',
+            'Paid Through': adj.status === 'APPROVED' && adj.paymentMethod ? adj.paymentMethod : '—',
+            'Status': adj.status || 'APPROVED',
+            'Amount (₹)': adj.amount || 0,
+            'Requested By': adj.requestedBy || '',
+            'Reviewed By': adj.approvedBy || ''
+        }));
+        const ws = XLSX.utils.json_to_sheet(rows);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Payments');
+        XLSX.writeFile(wb, `${filenamePrefix}_${new Date().toISOString().split('T')[0]}.xlsx`);
+        toast.success('Exported to Excel');
+    };
+
+    const handleExportPaymentLedger = () => {
+        if (filteredCarpenterPaymentLedger.length === 0) {
+            toast.info('No ledger records to export');
+            return;
+        }
+        const rows = [];
+        filteredCarpenterPaymentLedger.forEach((c) => {
+            c.sites.forEach((s) => {
+                rows.push({
+                    'Carpenter': c.carpenterName,
+                    'Client': s.clientName || '',
+                    'Site': s.siteName || '',
+                    'AE Name': s.aeName || '',
+                    'Work Order Value': s.workOrderValue || 0,
+                    'Leo Sir Rate (9%)': s.leoSirRate || 0,
+                    'Cookscape Rate': s.cookscapeRate || 0,
+                    'Additional Work (+)': s.additionalWorkPayment || 0,
+                    'Rework (−)': s.reworkPayment || 0,
+                    'Advance Paid': s.advance || 0,
+                    'Balance': s.balance || 0,
+                    'Status': s.status || ''
+                });
+            });
+        });
+        const ws = XLSX.utils.json_to_sheet(rows);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Carpenter Ledger');
+        XLSX.writeFile(wb, `Carpenter_Ledger_${new Date().toISOString().split('T')[0]}.xlsx`);
+        toast.success('Carpenter ledger exported');
+    };
+
     const handleToggleHubSelect = (id) => {
         setSelectedHubIds((prev) =>
             prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
@@ -1792,7 +1917,7 @@ const CarpenterManagement = () => {
                         type="button"
                         onClick={() => {
                             fetchSiteAssignments();
-                            if (canCrudCarpenterHub) {
+                            if (canAccessAdditionalRework) {
                                 dispatch(getCarpenterRecords());
                                 fetchAdjustments();
                             }
@@ -1803,6 +1928,18 @@ const CarpenterManagement = () => {
                     >
                         <RefreshCw size={16} className={loadingAssignments || carpenterLoading ? 'animate-spin' : ''} />
                     </button>
+
+                    {canAccessAdditionalRework && (
+                        <button
+                            type="button"
+                            onClick={() => setShowProjectSpendModal(true)}
+                            className="flex items-center gap-2 px-3.5 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-xl text-xs sm:text-sm font-black shadow-xs transition-all"
+                            title="View amount spent on each project so far"
+                        >
+                            <BarChart3 size={16} className="text-indigo-600" />
+                            <span>Project Spend</span>
+                        </button>
+                    )}
 
                     {/* Financial Project Imports: Admin & Chief Executive Operator Only */}
                     {canCrudCarpenterHub && (
@@ -3010,24 +3147,50 @@ const CarpenterManagement = () => {
                                 </button>
                             ))}
                         </div>
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setAdjustmentForm({
-                                    carpenterRecordId: '',
-                                    type: 'PAYMENT',
-                                    employeeCount: '1',
-                                    reason: '',
-                                    amount: '',
-                                    paymentMethod: 'UPI / GPay'
-                                });
-                                setShowAdjustmentModal(true);
-                            }}
-                            className="inline-flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black uppercase shadow-xs shrink-0"
-                        >
-                            <Plus size={15} />
-                            <span>Direct Pay Carpenter</span>
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    if (paymentHistoryView === 'ALL') {
+                                        handleExportPaymentLedger();
+                                    } else {
+                                        const list = adjustments.filter((a) => {
+                                            if (paymentHistoryView === 'REQUEST') return a.status === 'PENDING';
+                                            if (paymentHistoryView === 'PAID') return a.status === 'APPROVED' || a.status === 'REJECTED';
+                                            return true;
+                                        }).filter((a) => {
+                                            if (selectedPaymentCarpenter !== 'ALL') {
+                                                return (a.carpenterRecord?.carpenterName || '').toLowerCase() === selectedPaymentCarpenter.toLowerCase();
+                                            }
+                                            return true;
+                                        });
+                                        handleExportAdjustmentsList(list, `Carpenter_${paymentHistoryView}`);
+                                    }
+                                }}
+                                className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-black uppercase shadow-xs"
+                            >
+                                <Download size={15} />
+                                <span>Export Excel</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setAdjustmentForm({
+                                        carpenterRecordId: '',
+                                        type: 'PAYMENT',
+                                        employeeCount: '1',
+                                        reason: '',
+                                        amount: '',
+                                        paymentMethod: 'UPI / GPay'
+                                    });
+                                    setShowAdjustmentModal(true);
+                                }}
+                                className="inline-flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black uppercase shadow-xs"
+                            >
+                                <Plus size={15} />
+                                <span>Direct Pay Carpenter</span>
+                            </button>
+                        </div>
                     </div>
 
                     {/* Requests & Paid Transactions Log (Only shown in REQUEST or PAID view, never stacked above Ledger) */}
@@ -3052,6 +3215,7 @@ const CarpenterManagement = () => {
                                         <th className="py-2.5 px-4 text-center">Paid Through</th>
                                         <th className="py-2.5 px-4 text-center">Status</th>
                                         <th className="py-2.5 px-4 text-right">Amount (₹)</th>
+                                        <th className="py-2.5 px-4 text-right">Spent So Far</th>
                                         <th className="py-2.5 px-4 text-right">Action</th>
                                     </tr>
                                 </thead>
@@ -3070,7 +3234,7 @@ const CarpenterManagement = () => {
                                         if (viewList.length === 0) {
                                             return (
                                                 <tr>
-                                                    <td colSpan={9} className="py-8 text-center text-xs font-bold text-slate-500">
+                                                    <td colSpan={10} className="py-8 text-center text-xs font-bold text-slate-500">
                                                         No records found in {paymentHistoryView.toLowerCase()} view.
                                                     </td>
                                                 </tr>
@@ -3127,6 +3291,26 @@ const CarpenterManagement = () => {
                                                     'text-rose-700'
                                                 }`}>
                                                     {adj.type === 'ADDITIONAL' ? `+${formatCurrency(adj.amount)}` : adj.type === 'PAYMENT' ? formatCurrency(adj.amount) : `−${formatCurrency(adj.amount)}`}
+                                                </td>
+                                                <td className="py-2.5 px-4 text-right">
+                                                    {(() => {
+                                                        const rec = (carpenterRecords || []).find(r => r.id === adj.carpenterRecordId);
+                                                        const spent = Number(rec?.advance) || 0;
+                                                        return (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setProjectSpendSearch(adj.carpenterRecord?.clientName || '');
+                                                                    setExpandedSpendProjectId(adj.carpenterRecordId);
+                                                                    setShowProjectSpendModal(true);
+                                                                }}
+                                                                className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 font-mono font-black text-xs transition-colors"
+                                                                title="Click to open full project spend breakdown"
+                                                            >
+                                                                {formatCurrency(spent)}
+                                                            </button>
+                                                        );
+                                                    })()}
                                                 </td>
                                                 <td className="py-2.5 px-4 text-right">
                                                     <div className="inline-flex items-center gap-1">
@@ -4464,27 +4648,60 @@ const CarpenterManagement = () => {
                             </button>
                         </div>
 
-                        {/* Category Filter Tags */}
-                        <div className="flex flex-wrap items-center gap-2">
-                            {[
-                                { id: 'ALL', label: 'All' },
-                                { id: 'PAYMENT', label: 'Payment' },
-                                { id: 'ADDITIONAL', label: 'Additional Payment' },
-                                { id: 'REWORK', label: 'Rework Payment' }
-                            ].map((tag) => (
+                        {/* Category Filter Tags, Search & Export */}
+                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border-2 border-slate-200 shadow-xs">
+                            <div className="flex flex-wrap items-center gap-2">
+                                {[
+                                    { id: 'ALL', label: 'All' },
+                                    { id: 'PAYMENT', label: 'Payment' },
+                                    { id: 'ADDITIONAL', label: 'Additional Payment' },
+                                    { id: 'REWORK', label: 'Rework Payment' }
+                                ].map((tag) => (
+                                    <button
+                                        key={tag.id}
+                                        type="button"
+                                        onClick={() => setAdjustmentTypeFilter(tag.id)}
+                                        className={`px-3.5 py-1.5 rounded-full text-xs font-black uppercase tracking-wider transition-all border ${
+                                            adjustmentTypeFilter === tag.id
+                                                ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                                                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                                        }`}
+                                    >
+                                        {tag.label}
+                                    </button>
+                                ))}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <div className="relative min-w-[220px] flex-1 sm:flex-initial">
+                                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={15} />
+                                    <input
+                                        type="text"
+                                        value={carpenterPaySearch}
+                                        onChange={(e) => setCarpenterPaySearch(e.target.value)}
+                                        placeholder="Search Client, Site, Carpenter..."
+                                        className="w-full pl-9 pr-3 py-2 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:bg-white focus:border-amber-500"
+                                    />
+                                </div>
                                 <button
-                                    key={tag.id}
                                     type="button"
-                                    onClick={() => setAdjustmentTypeFilter(tag.id)}
-                                    className={`px-3.5 py-1.5 rounded-full text-xs font-black uppercase tracking-wider transition-all border ${
-                                        adjustmentTypeFilter === tag.id
-                                            ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                                    }`}
+                                    onClick={() => {
+                                        const filtered = adjustments.filter((a) => {
+                                            if (adjustmentTypeFilter !== 'ALL' && a.type !== adjustmentTypeFilter) return false;
+                                            if (carpenterPaySearch.trim()) {
+                                                const q = carpenterPaySearch.trim().toLowerCase();
+                                                const txt = `${a.carpenterRecord?.clientName || ''} ${a.carpenterRecord?.siteName || ''} ${a.carpenterRecord?.carpenterName || ''} ${a.reason || ''}`.toLowerCase();
+                                                if (!txt.includes(q)) return false;
+                                            }
+                                            return true;
+                                        });
+                                        handleExportAdjustmentsList(filtered, 'Carpenter_Payments_Requests');
+                                    }}
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-black uppercase shadow-xs"
                                 >
-                                    {tag.label}
+                                    <Download size={14} />
+                                    <span>Export</span>
                                 </button>
-                            ))}
+                            </div>
                         </div>
 
                         <div className="bg-white rounded-2xl border-2 border-slate-300 shadow-md overflow-hidden">
@@ -4500,21 +4717,32 @@ const CarpenterManagement = () => {
                                             <th className="py-3 px-4 text-center">Paid Through</th>
                                             <th className="py-3 px-4 text-center">Status</th>
                                             <th className="py-3 px-4 text-right">Amount (₹)</th>
+                                            <th className="py-3 px-4 text-right">Spent So Far</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-200">
                                         {adjustmentsLoading ? (
                                             <tr>
-                                                <td colSpan={8} className="py-8 text-center text-slate-500 font-bold">Loading payments...</td>
+                                                <td colSpan={9} className="py-8 text-center text-slate-500 font-bold">Loading payments...</td>
                                             </tr>
-                                        ) : adjustments.filter(a => adjustmentTypeFilter === 'ALL' || a.type === adjustmentTypeFilter).length === 0 ? (
-                                            <tr>
-                                                <td colSpan={8} className="py-8 text-center text-slate-500 font-bold">No payment entries yet.</td>
-                                            </tr>
-                                        ) : (
-                                            adjustments
-                                                .filter(a => adjustmentTypeFilter === 'ALL' || a.type === adjustmentTypeFilter)
-                                                .map((adj) => (
+                                        ) : (() => {
+                                            const filteredAdjustments = adjustments.filter((a) => {
+                                                if (adjustmentTypeFilter !== 'ALL' && a.type !== adjustmentTypeFilter) return false;
+                                                if (carpenterPaySearch.trim()) {
+                                                    const q = carpenterPaySearch.trim().toLowerCase();
+                                                    const txt = `${a.carpenterRecord?.clientName || ''} ${a.carpenterRecord?.siteName || ''} ${a.carpenterRecord?.carpenterName || ''} ${a.reason || ''}`.toLowerCase();
+                                                    if (!txt.includes(q)) return false;
+                                                }
+                                                return true;
+                                            });
+                                            if (filteredAdjustments.length === 0) {
+                                                return (
+                                                    <tr>
+                                                        <td colSpan={9} className="py-8 text-center text-slate-500 font-bold">No payment entries yet.</td>
+                                                    </tr>
+                                                );
+                                            }
+                                            return filteredAdjustments.map((adj) => (
                                                 <tr key={adj.id} className="hover:bg-slate-50">
                                                     <td className="py-3 px-4">
                                                         <span className={`px-2.5 py-1 rounded-full text-xs font-black uppercase ${
@@ -4566,9 +4794,29 @@ const CarpenterManagement = () => {
                                                     }`}>
                                                         {adj.type === 'ADDITIONAL' ? `+${formatCurrency(adj.amount)}` : adj.type === 'PAYMENT' ? formatCurrency(adj.amount) : `−${formatCurrency(adj.amount)}`}
                                                     </td>
+                                                    <td className="py-3 px-4 text-right">
+                                                        {(() => {
+                                                            const rec = (carpenterRecords || []).find(r => r.id === adj.carpenterRecordId);
+                                                            const spent = Number(rec?.advance) || 0;
+                                                            return (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        setProjectSpendSearch(adj.carpenterRecord?.clientName || '');
+                                                                        setExpandedSpendProjectId(adj.carpenterRecordId);
+                                                                        setShowProjectSpendModal(true);
+                                                                    }}
+                                                                    className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 font-mono font-black text-xs transition-colors"
+                                                                    title="Click to open full project spend breakdown"
+                                                                >
+                                                                    {formatCurrency(spent)}
+                                                                </button>
+                                                            );
+                                                        })()}
+                                                    </td>
                                                 </tr>
-                                            ))
-                                        )}
+                                            ));
+                                        })()}
                                     </tbody>
                                 </table>
                             </div>
@@ -4778,6 +5026,172 @@ const CarpenterManagement = () => {
                                     >
                                         Confirm & Pay
                                     </button>
+                                </div>
+                            </div>
+                        </motion.div>
+                    </div>
+                )}
+
+                {showProjectSpendModal && (
+                    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
+                        <motion.div
+                            initial={{ opacity: 0, scale: 0.95 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            exit={{ opacity: 0, scale: 0.95 }}
+                            className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-200 w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden"
+                        >
+                            <div className="px-4 py-3.5 sm:px-6 sm:py-5 border-b border-slate-200 flex items-center justify-between bg-gradient-to-r from-indigo-600 to-blue-600 text-white shrink-0">
+                                <div className="flex items-center gap-2.5">
+                                    <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center">
+                                        <BarChart3 size={18} />
+                                    </div>
+                                    <div>
+                                        <h3 className="font-black text-sm sm:text-base">Project-Wise Spend Report</h3>
+                                        <p className="text-xs text-indigo-100">Amount spent so far on each project (click a row for transaction breakdown)</p>
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowProjectSpendModal(false)}
+                                    className="p-2 text-white/80 hover:text-white rounded-xl hover:bg-white/10"
+                                >
+                                    <X size={18} />
+                                </button>
+                            </div>
+
+                            <div className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1">
+                                {/* Summary Strip */}
+                                <div className="grid grid-cols-2 gap-3">
+                                    <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                                        <span className="text-[10px] font-black uppercase text-slate-500">Projects</span>
+                                        <div className="text-lg font-mono font-black text-slate-900">{projectSpendRows.length}</div>
+                                    </div>
+                                    <div className="p-3 bg-blue-50/70 rounded-xl border border-blue-200">
+                                        <span className="text-[10px] font-black uppercase text-blue-800">Total Spent So Far</span>
+                                        <div className="text-lg font-mono font-black text-blue-700">
+                                            {formatCurrency(projectSpendRows.reduce((s, r) => s + r.advance, 0))}
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Search, Filter & Export */}
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                                    <div className="relative flex-1">
+                                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={15} />
+                                        <input
+                                            type="text"
+                                            value={projectSpendSearch}
+                                            onChange={(e) => setProjectSpendSearch(e.target.value)}
+                                            placeholder="Search Client, Site, Carpenter, AE..."
+                                            className="w-full pl-9 pr-3 py-2 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs sm:text-sm font-bold outline-none focus:bg-white focus:border-indigo-500"
+                                        />
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <select
+                                            value={projectSpendCarpenterFilter}
+                                            onChange={(e) => setProjectSpendCarpenterFilter(e.target.value)}
+                                            className="px-3 py-2 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs font-black text-slate-800 outline-none"
+                                        >
+                                            <option value="ALL">All Carpenters</option>
+                                            {distinctPaymentCarpenters.map((c) => (
+                                                <option key={c} value={c}>{c}</option>
+                                            ))}
+                                        </select>
+                                        <button
+                                            type="button"
+                                            onClick={handleExportProjectSpend}
+                                            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-black uppercase shadow-xs shrink-0"
+                                        >
+                                            <Download size={14} />
+                                            <span>Export Excel</span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {/* Per-Project Table */}
+                                <div className="border-2 border-slate-200 rounded-2xl overflow-hidden">
+                                    <div className="overflow-x-auto">
+                                        <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                                            <thead className="bg-slate-100 border-b-2 border-slate-200 text-slate-900 uppercase text-[11px] font-black">
+                                                <tr>
+                                                    <th className="py-2.5 px-4">Client / Project</th>
+                                                    <th className="py-2.5 px-4">Carpenter</th>
+                                                    <th className="py-2.5 px-4 text-center">Paid Entries</th>
+                                                    <th className="py-2.5 px-4 text-right">Spent So Far (₹)</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-slate-200">
+                                                {projectSpendRows.length === 0 ? (
+                                                    <tr>
+                                                        <td colSpan={4} className="py-8 text-center text-slate-500 font-bold">No matching projects found.</td>
+                                                    </tr>
+                                                ) : (
+                                                    projectSpendRows.map((row) => {
+                                                        const isExpanded = expandedSpendProjectId === row.id;
+                                                        return (
+                                                            <React.Fragment key={row.id}>
+                                                                <tr
+                                                                    onClick={() => setExpandedSpendProjectId(isExpanded ? null : row.id)}
+                                                                    className="hover:bg-indigo-50/40 cursor-pointer transition-colors"
+                                                                >
+                                                                    <td className="py-2.5 px-4 font-black text-slate-900">
+                                                                        <div>{row.clientName}</div>
+                                                                        <div className="text-[10px] font-semibold text-slate-500">{row.siteName} {row.aeName ? `• AE: ${row.aeName}` : ''}</div>
+                                                                    </td>
+                                                                    <td className="py-2.5 px-4 font-bold text-slate-800">{row.carpenterName}</td>
+                                                                    <td className="py-2.5 px-4 text-center font-mono font-bold text-slate-700">{row.approvedPaymentsCount}</td>
+                                                                    <td className="py-2.5 px-4 text-right font-mono font-black text-blue-700">{formatCurrency(row.advance)}</td>
+                                                                </tr>
+                                                                {isExpanded && (
+                                                                    <tr className="bg-slate-50/90">
+                                                                        <td colSpan={4} className="p-3">
+                                                                            <div className="text-[11px] font-black uppercase text-slate-700 mb-2">
+                                                                                Transaction Breakdown ({row.recAdjustments.length} entries)
+                                                                            </div>
+                                                                            {row.recAdjustments.length === 0 ? (
+                                                                                <div className="text-xs text-slate-500 italic">No itemized payment/adjustment entries logged yet.</div>
+                                                                            ) : (
+                                                                                <div className="space-y-1.5">
+                                                                                    {row.recAdjustments.map((adj) => (
+                                                                                        <div key={adj.id} className="flex flex-wrap items-center justify-between gap-2 bg-white px-3 py-2 rounded-lg border border-slate-200 text-xs">
+                                                                                            <div className="flex items-center gap-2">
+                                                                                                <span className="font-mono text-[10px] text-slate-500">
+                                                                                                    {adj.createdAt ? new Date(adj.createdAt).toLocaleDateString('en-IN') : ''}
+                                                                                                </span>
+                                                                                                <span className="font-black uppercase text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-800">
+                                                                                                    {adj.type}
+                                                                                                </span>
+                                                                                                <span className="font-semibold text-slate-800">{adj.reason || '—'}</span>
+                                                                                            </div>
+                                                                                            <div className="flex items-center gap-2">
+                                                                                                {adj.status === 'APPROVED' && adj.paymentMethod && (
+                                                                                                    <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-slate-100 border border-slate-200">
+                                                                                                        {adj.paymentMethod}
+                                                                                                    </span>
+                                                                                                )}
+                                                                                                <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
+                                                                                                    adj.status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800' :
+                                                                                                    adj.status === 'REJECTED' ? 'bg-rose-100 text-rose-800' :
+                                                                                                    'bg-amber-100 text-amber-800'
+                                                                                                }`}>
+                                                                                                    {adj.status}
+                                                                                                </span>
+                                                                                                <span className="font-mono font-black text-slate-900">{formatCurrency(adj.amount)}</span>
+                                                                                            </div>
+                                                                                        </div>
+                                                                                    ))}
+                                                                                </div>
+                                                                            )}
+                                                                        </td>
+                                                                    </tr>
+                                                                )}
+                                                            </React.Fragment>
+                                                        );
+                                                    })
+                                                )}
+                                            </tbody>
+                                        </table>
+                                    </div>
                                 </div>
                             </div>
                         </motion.div>
