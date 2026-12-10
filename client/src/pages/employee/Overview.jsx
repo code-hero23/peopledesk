@@ -57,7 +57,7 @@ function dataURLtoBlob(dataurl) {
 
 const isAeAttendanceUser = (user) => {
     const designation = (user?.designation || '').trim().toUpperCase();
-    return designation === 'AE' || designation === 'AE MANAGER' || user?.role === 'AE_MANAGER';
+    return designation === 'AE' || designation === 'AE MANAGER' || user?.role === 'AE_MANAGER' || designation === 'DRIVER' || user?.role === 'DRIVER';
 };
 
 // Helper: Break styling and metadata

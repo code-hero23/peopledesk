@@ -59,9 +59,14 @@ import AELocationWatcher from './components/AELocationWatcher';
 
 function App() {
   const [isAEManagerApp, setIsAEManagerApp] = useState(false);
+  const [isDriverApp, setIsDriverApp] = useState(import.meta.env.VITE_APP_FLAVOR === 'driver');
 
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
+    if (import.meta.env.VITE_APP_FLAVOR === 'driver') {
+      setIsDriverApp(true);
+      return;
+    }
     const detectFlavor = async () => {
       try {
         const plugin = getCallLogPlugin();
@@ -69,6 +74,9 @@ function App() {
           const info = await plugin.getAppInfo();
           if (info?.isAEManager || (info?.packageName && info.packageName.toLowerCase().includes('aemanager'))) {
             setIsAEManagerApp(true);
+          }
+          if (info?.packageName && info.packageName.toLowerCase().includes('driver')) {
+            setIsDriverApp(true);
           }
         }
       } catch (e) {
@@ -79,7 +87,7 @@ function App() {
   }, []);
 
   // Native Call Sync APK (com.peopledesk.app) always opens directly into the Call Sync Device Activation screen
-  if (Capacitor.isNativePlatform() && !isAEManagerApp) {
+  if (Capacitor.isNativePlatform() && !isAEManagerApp && !isDriverApp) {
     return (
       <>
         <ToastContainer position="top-right" autoClose={3000} />
@@ -149,6 +157,7 @@ function App() {
               <Route path="/admin/worklogs" element={<WorkLogs />} />
               <Route path="/admin/attendance" element={<Attendance />} />
               <Route path="/admin/attendance-verification" element={<AttendanceVerification />} />
+              <Route path="/admin/driver-verification" element={<AttendanceVerification mode="driver" />} />
               <Route path="/admin/popup-management" element={<PopupManagement />} />
               <Route path="/admin/analytics" element={<PerformanceAnalytics />} />
               <Route path="/admin/announcements" element={<AnnouncementManagement />} />

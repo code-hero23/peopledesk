@@ -1,0 +1,31 @@
+#!/bin/bash
+set -e
+
+echo "============================================"
+echo " Building peopledesk_driver Capacitor APK"
+echo "============================================"
+
+cd "$(dirname "$0")/client"
+
+echo "[1/4] Building web assets with VITE_APP_FLAVOR=driver..."
+VITE_APP_FLAVOR=driver npm run build
+
+echo "[2/4] Syncing Capacitor Android project..."
+npx cap sync android
+
+echo "[3/4] Building Driver Release APK via Gradle..."
+cd android
+chmod +x ./gradlew
+./gradlew assembleDriverRelease
+
+APK_SRC="app/build/outputs/apk/driver/release/app-driver-release.apk"
+if [ ! -f "$APK_SRC" ]; then
+  APK_SRC="app/build/outputs/apk/driver/release/app-driver-release-unsigned.apk"
+fi
+
+echo "[4/4] Copying APK to project root as peopledesk_driver.apk..."
+cp "$APK_SRC" "../../peopledesk_driver.apk"
+
+echo "============================================"
+echo " Done! APK saved to: peopledesk_driver.apk"
+echo "============================================"

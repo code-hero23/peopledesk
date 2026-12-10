@@ -34,6 +34,10 @@ android {
             dimension "appType"
             applicationId "com.peopledesk.aemanager"
         }
+        driver {
+            dimension "appType"
+            applicationId "com.peopledesk.driver"
+        }
     }
 
     configurations.all {
