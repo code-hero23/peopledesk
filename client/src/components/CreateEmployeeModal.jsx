@@ -446,6 +446,7 @@ const CreateEmployeeModal = ({ onClose, selectedEmployee }) => {
                                             <option value="DIGITAL-MARKETING">Digital Mktg</option>
                                             <option value="VENDOR-MANAGEMENT">Vendor Mgmt</option>
                                             <option value="Carpenter Management">Carpenter Management</option>
+                                            <option value="DRIVER">Driver</option>
                                             <option value="CUSTOMER-RELATIONSHIP">Customer Rel</option>
                                             <option value="CLIENT-CARE">Client Care</option>
                                             <option value="ESCALATION">Escalation</option>

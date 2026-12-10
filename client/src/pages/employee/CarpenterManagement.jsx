@@ -4172,8 +4172,12 @@ const CarpenterManagement = () => {
                                             adjustments.map((adj) => (
                                                 <tr key={adj.id} className="hover:bg-slate-50">
                                                     <td className="py-3 px-4">
-                                                        <span className={`px-2.5 py-1 rounded-lg text-xs font-black uppercase ${adj.type === 'ADDITIONAL' ? 'bg-emerald-100 text-emerald-900' : 'bg-rose-100 text-rose-900'}`}>
-                                                            {adj.type === 'ADDITIONAL' ? 'Additional Work (+)' : 'Rework (−)'}
+                                                        <span className={`px-2.5 py-1 rounded-lg text-xs font-black uppercase ${
+                                                            adj.type === 'ADDITIONAL' ? 'bg-emerald-100 text-emerald-900' :
+                                                            adj.type === 'PAYMENT' ? 'bg-blue-100 text-blue-900' :
+                                                            'bg-rose-100 text-rose-900'
+                                                        }`}>
+                                                            {adj.type === 'ADDITIONAL' ? 'Additional Work (+)' : adj.type === 'PAYMENT' ? 'Payment Request' : 'Rework (−)'}
                                                         </span>
                                                     </td>
                                                     <td className="py-3 px-4 font-bold text-slate-900">
@@ -4274,6 +4278,7 @@ const CarpenterManagement = () => {
                                     >
                                         <option value="ADDITIONAL">Additional Work (+)</option>
                                         <option value="REWORK">Rework Deduction (−)</option>
+                                        <option value="PAYMENT">Payment Request (Advance)</option>
                                     </select>
                                 </div>
                                 <div>

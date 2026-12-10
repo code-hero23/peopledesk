@@ -334,6 +334,14 @@ const Sidebar = ({ isMobileOpen, onMobileClose }) => {
                             <NavItem to="/dashboard/carpenter-management" icon={Hammer} label="Carpenter Management" />
                         </div>
                     </>
+                ) : (user?.designation?.toUpperCase() === 'DRIVER' || user?.role?.toUpperCase() === 'DRIVER') ? (
+                    <>
+                        <div className="mb-4">
+                            {!isCollapsed && <p className="px-3 py-2 text-[9px] text-slate-400 font-black uppercase tracking-[0.22em]">Driver</p>}
+                            <NavItem to="/dashboard" icon={Camera} label="Photo Verification" exact />
+                            <NavItem to="/dashboard/attendance" icon={FileCheck} label="My Attendance" />
+                        </div>
+                    </>
                 ) : (
                     <>
                         <div className="mb-4">

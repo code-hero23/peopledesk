@@ -383,8 +383,8 @@ const createAdjustment = async (req, res) => {
         const amt = parseFloat(amount) || 0;
         const empCount = parseInt(employeeCount, 10) || 1;
 
-        if (!recordId || !['ADDITIONAL', 'REWORK'].includes(type) || amt <= 0) {
-            return res.status(400).json({ message: 'Valid site record, type (ADDITIONAL/REWORK), and positive amount are required.' });
+        if (!recordId || !['ADDITIONAL', 'REWORK', 'PAYMENT'].includes(type) || amt <= 0) {
+            return res.status(400).json({ message: 'Valid site record, type (ADDITIONAL/REWORK/PAYMENT), and positive amount are required.' });
         }
 
         const isApprover = isAdmin(req.user) || isChiefExecutive(req.user);
@@ -458,7 +458,19 @@ const approveAdjustment = async (req, res) => {
                 approvedBy: req.user?.name || req.user?.email || 'Admin/COO'
             }
         });
-        await syncRecordAdjustments(updated.carpenterRecordId);
+        if (updated.type === 'PAYMENT') {
+            const rec = await prisma.carpenterRecord.findUnique({ where: { id: updated.carpenterRecordId } });
+            if (rec) {
+                const newAdv = (Number(rec.advance) || 0) + (Number(updated.amount) || 0);
+                const newBal = (Number(rec.cookscapeRate) || 0) + (Number(rec.additionalWorkPayment) || 0) - (Number(rec.reworkPayment) || 0) - newAdv;
+                await prisma.carpenterRecord.update({
+                    where: { id: rec.id },
+                    data: { advance: newAdv, balance: newBal }
+                });
+            }
+        } else {
+            await syncRecordAdjustments(updated.carpenterRecordId);
+        }
         res.json(updated);
     } catch (error) {
         console.error(error);
