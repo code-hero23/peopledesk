@@ -2145,7 +2145,7 @@ const CarpenterManagement = () => {
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
                             activeTab === 'ADDITIONAL_REWORK' ? 'bg-amber-700/60 text-white' : 'bg-slate-200 text-slate-900'
                         }`}>
-                            {adjustments.length}
+                            {adjustments.filter(a => a.type === 'ADDITIONAL' || a.type === 'REWORK').length}
                         </span>
                     </button>
                 )}
@@ -4830,44 +4830,44 @@ const CarpenterManagement = () => {
             {/* MODAL 4: ADD / EDIT CARPENTER HUB RECORD                  */}
             {/* ========================================================= */}
             <AnimatePresence>
-                {activeTab === 'ADDITIONAL_REWORK' && isCarpenterManager && !canCrudCarpenterHub && (
+                {activeTab === 'ADDITIONAL_REWORK' && isCarpenterManager && !canCrudCarpenterHub && (() => {
+                    const cmAdjustments = adjustments.filter(a => a.type === 'ADDITIONAL' || a.type === 'REWORK');
+                    return (
                     <div className="space-y-4">
-                        {/* Detailed Summary KPI Cards for Carpenter Management */}
+                        {/* Detailed Summary KPI Cards for Carpenter Management (Additional & Rework only) */}
                         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                             <div className="bg-white p-4 rounded-2xl border-2 border-slate-200 shadow-xs">
                                 <span className="text-[11px] font-black uppercase tracking-wider text-slate-600">Total Requests</span>
-                                <div className="text-xl font-mono font-black text-slate-900 mt-1">{adjustments.length}</div>
-                                <span className="text-[10px] text-slate-500 font-bold">All submitted entries</span>
+                                <div className="text-xl font-mono font-black text-slate-900 mt-1">{cmAdjustments.length}</div>
+                                <span className="text-[10px] text-slate-500 font-bold">Additional &amp; Rework entries</span>
                             </div>
                             <div className="bg-amber-50/70 p-4 rounded-2xl border-2 border-amber-200 shadow-xs">
                                 <span className="text-[11px] font-black uppercase tracking-wider text-amber-900">Pending Review</span>
                                 <div className="text-xl font-mono font-black text-amber-800 mt-1">
-                                    {formatCurrency(adjustments.filter(a => a.status === 'PENDING').reduce((s, a) => s + (Number(a.amount) || 0), 0))}
+                                    {formatCurrency(cmAdjustments.filter(a => a.status === 'PENDING').reduce((s, a) => s + (Number(a.amount) || 0), 0))}
                                 </div>
-                                <span className="text-[10px] text-amber-700 font-bold">{adjustments.filter(a => a.status === 'PENDING').length} awaiting COO/Admin</span>
+                                <span className="text-[10px] text-amber-700 font-bold">{cmAdjustments.filter(a => a.status === 'PENDING').length} awaiting COO/Admin</span>
                             </div>
                             <div className="bg-emerald-50/70 p-4 rounded-2xl border-2 border-emerald-200 shadow-xs">
-                                <span className="text-[11px] font-black uppercase tracking-wider text-emerald-900">Approved & Paid</span>
+                                <span className="text-[11px] font-black uppercase tracking-wider text-emerald-900">Additional Payment</span>
                                 <div className="text-xl font-mono font-black text-emerald-700 mt-1">
-                                    {formatCurrency(adjustments.filter(a => a.status === 'APPROVED' && a.type === 'PAYMENT').reduce((s, a) => s + (Number(a.amount) || 0), 0))}
+                                    +{formatCurrency(cmAdjustments.filter(a => a.status === 'APPROVED' && a.type === 'ADDITIONAL').reduce((s, a) => s + (Number(a.amount) || 0), 0))}
                                 </div>
-                                <span className="text-[10px] text-emerald-700 font-bold">{adjustments.filter(a => a.status === 'APPROVED' && a.type === 'PAYMENT').length} payments disbursed</span>
+                                <span className="text-[10px] text-emerald-700 font-bold">{cmAdjustments.filter(a => a.status === 'APPROVED' && a.type === 'ADDITIONAL').length} approved</span>
                             </div>
-                            <div className="bg-blue-50/70 p-4 rounded-2xl border-2 border-blue-200 shadow-xs">
-                                <span className="text-[11px] font-black uppercase tracking-wider text-blue-900">Additional / Rework</span>
-                                <div className="text-sm font-mono font-black mt-1">
-                                    <span className="text-emerald-700">+{formatCurrency(adjustments.filter(a => a.status === 'APPROVED' && a.type === 'ADDITIONAL').reduce((s, a) => s + (Number(a.amount) || 0), 0))}</span>
-                                    {' / '}
-                                    <span className="text-rose-700">−{formatCurrency(adjustments.filter(a => a.status === 'APPROVED' && a.type === 'REWORK').reduce((s, a) => s + (Number(a.amount) || 0), 0))}</span>
+                            <div className="bg-rose-50/70 p-4 rounded-2xl border-2 border-rose-200 shadow-xs">
+                                <span className="text-[11px] font-black uppercase tracking-wider text-rose-900">Rework Payment</span>
+                                <div className="text-xl font-mono font-black text-rose-700 mt-1">
+                                    −{formatCurrency(cmAdjustments.filter(a => a.status === 'APPROVED' && a.type === 'REWORK').reduce((s, a) => s + (Number(a.amount) || 0), 0))}
                                 </div>
-                                <span className="text-[10px] text-blue-700 font-bold">Approved adjustments</span>
+                                <span className="text-[10px] text-rose-700 font-bold">{cmAdjustments.filter(a => a.status === 'APPROVED' && a.type === 'REWORK').length} approved</span>
                             </div>
                         </div>
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border-2 border-slate-200 shadow-xs">
                             <div>
-                                <h2 className="text-base sm:text-lg font-black text-slate-900">Additional Work, Rework &amp; Payment History</h2>
+                                <h2 className="text-base sm:text-lg font-black text-slate-900">Additional &amp; Rework Payments</h2>
                                 <p className="text-xs text-slate-500 font-medium">
-                                    Log work progress % in Assign Site — COO/Admin reviews and releases regular work payments. Request only Additional Work or Rework below.
+                                    Request Additional Payment or Rework Payment. Status updates when COO/Admin approves.
                                 </p>
                             </div>
                             <button
@@ -4893,9 +4893,8 @@ const CarpenterManagement = () => {
                             <div className="flex flex-wrap items-center gap-2">
                                 {[
                                     { id: 'ALL', label: 'All' },
-                                    { id: 'ADDITIONAL', label: 'Additional Work' },
-                                    { id: 'REWORK', label: 'Rework' },
-                                    { id: 'PAYMENT', label: 'Released Payments' }
+                                    { id: 'ADDITIONAL', label: 'Additional Payment' },
+                                    { id: 'REWORK', label: 'Rework Payment' }
                                 ].map((tag) => (
                                     <button
                                         key={tag.id}
@@ -4925,7 +4924,7 @@ const CarpenterManagement = () => {
                                 <button
                                     type="button"
                                     onClick={() => {
-                                        const filtered = adjustments.filter((a) => {
+                                        const filtered = cmAdjustments.filter((a) => {
                                             if (adjustmentTypeFilter !== 'ALL' && a.type !== adjustmentTypeFilter) return false;
                                             if (carpenterPaySearch.trim()) {
                                                 const q = carpenterPaySearch.trim().toLowerCase();
@@ -4934,7 +4933,7 @@ const CarpenterManagement = () => {
                                             }
                                             return true;
                                         });
-                                        handleExportAdjustmentsList(filtered, 'Carpenter_Payments_Requests');
+                                        handleExportAdjustmentsList(filtered, 'Carpenter_Additional_Rework');
                                     }}
                                     className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-black uppercase shadow-xs"
                                 >
@@ -4963,10 +4962,10 @@ const CarpenterManagement = () => {
                                     <tbody className="divide-y divide-slate-200">
                                         {adjustmentsLoading ? (
                                             <tr>
-                                                <td colSpan={9} className="py-8 text-center text-slate-500 font-bold">Loading payments...</td>
+                                                <td colSpan={9} className="py-8 text-center text-slate-500 font-bold">Loading adjustments...</td>
                                             </tr>
                                         ) : (() => {
-                                            const filteredAdjustments = adjustments.filter((a) => {
+                                            const filteredAdjustments = cmAdjustments.filter((a) => {
                                                 if (adjustmentTypeFilter !== 'ALL' && a.type !== adjustmentTypeFilter) return false;
                                                 if (carpenterPaySearch.trim()) {
                                                     const q = carpenterPaySearch.trim().toLowerCase();
@@ -4978,7 +4977,7 @@ const CarpenterManagement = () => {
                                             if (filteredAdjustments.length === 0) {
                                                 return (
                                                     <tr>
-                                                        <td colSpan={9} className="py-8 text-center text-slate-500 font-bold">No payment entries yet.</td>
+                                                        <td colSpan={9} className="py-8 text-center text-slate-500 font-bold">No Additional or Rework requests yet.</td>
                                                     </tr>
                                                 );
                                             }
@@ -5062,7 +5061,8 @@ const CarpenterManagement = () => {
                             </div>
                         </div>
                     </div>
-                )}
+                    );
+                })()}
 
                 {showAdjustmentModal && (
                     <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6 bg-slate-900/60 backdrop-blur-sm">

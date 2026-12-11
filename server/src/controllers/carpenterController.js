@@ -386,7 +386,9 @@ const getAdjustments = async (req, res) => {
         return res.status(403).json({ message: 'Not authorized' });
     }
     try {
+        const canViewAllPayments = isAdmin(req.user) || isChiefExecutive(req.user);
         const adjustments = await prisma.carpenterAdjustment.findMany({
+            where: canViewAllPayments ? undefined : { type: { in: ['ADDITIONAL', 'REWORK'] } },
             include: {
                 carpenterRecord: {
                     select: {
