@@ -1330,6 +1330,78 @@ const CarpenterManagement = () => {
         };
     }, [recentPaidPayments, selectedWeekStart, carpenterPaymentLedger]);
 
+    // Fetch Carpenter Management's most recent input (daily log remarks / % or adjustment request) for pre-filling Payment / Rework / Additional
+    const getRecentInputPrefill = (recordId, adjType) => {
+        if (!recordId) return { reason: '', summary: '', employeeCount: '1' };
+        const rec = (carpenterRecords || []).find((r) => String(r.id) === String(recordId));
+        if (!rec) return { reason: '', summary: '', employeeCount: '1' };
+        const linkedAssign = findLinkedAssignment(rec);
+        const latestLog = linkedAssign
+            ? (recentLogs || []).find((l) => String(l.assignmentId) === String(linkedAssign.id))
+            : null;
+        const latestSameTypeAdj = (adjustments || [])
+            .filter((a) => String(a.carpenterRecordId) === String(recordId) && a.type === adjType)
+            .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))[0];
+
+        const latestWorkNote = (
+            latestLog?.remarks ||
+            latestLog?.workDoneText ||
+            linkedAssign?.latestWorkDone ||
+            ''
+        ).trim();
+        const latestProg = latestLog?.progressPercentage ?? linkedAssign?.progressPercentage;
+
+        // Clean work update note from Hub remarks if no linkedAssign log text
+        const hubWorkNotes = (rec.remarks || '')
+            .split('|')
+            .map((s) => s.trim())
+            .filter((s) => s && !(s.startsWith('[') && s.includes('Paid')));
+        const latestHubWork = hubWorkNotes.length > 0 ? hubWorkNotes[hubWorkNotes.length - 1] : '';
+
+        if (adjType === 'REWORK' || adjType === 'ADDITIONAL') {
+            if (latestSameTypeAdj?.reason) {
+                return {
+                    reason: latestSameTypeAdj.reason,
+                    summary: `Recent ${adjType === 'REWORK' ? 'Rework' : 'Additional'} input: "${latestSameTypeAdj.reason}"`,
+                    employeeCount: String(latestSameTypeAdj.employeeCount || 1)
+                };
+            }
+            const fallbackNote = latestWorkNote || latestHubWork || '';
+            return {
+                reason: fallbackNote,
+                summary: fallbackNote ? `Latest Carpenter Log: "${fallbackNote}"` : '',
+                employeeCount: '1'
+            };
+        }
+
+        // PAYMENT (Release Payment / Repayment)
+        if (latestWorkNote) {
+            const formatted = latestProg != null && !latestWorkNote.includes(`${latestProg}%`)
+                ? `${latestProg}% completed — ${latestWorkNote}`
+                : latestWorkNote;
+            return {
+                reason: formatted,
+                summary: `Latest Carpenter Progress (${latestProg ?? 0}%): "${latestWorkNote}"`,
+                employeeCount: '1'
+            };
+        }
+        if (latestProg != null && latestProg > 0) {
+            return {
+                reason: `${latestProg}% work completed`,
+                summary: `Latest Carpenter Progress: ${latestProg}%`,
+                employeeCount: '1'
+            };
+        }
+        if (latestHubWork) {
+            return {
+                reason: latestHubWork,
+                summary: `Latest Site Note: "${latestHubWork}"`,
+                employeeCount: '1'
+            };
+        }
+        return { reason: '', summary: '', employeeCount: '1' };
+    };
+
     const handleOpenRecordAdvance = (siteItem, carpenterName) => {
         const curAdv = Number(siteItem.advance) || 0;
         const curCS = Number(siteItem.cookscapeRate) || 0;
@@ -4285,11 +4357,12 @@ const CarpenterManagement = () => {
                                                                     type="button"
                                                                     onClick={() => {
                                                                         if (site.recordId) {
+                                                                            const recent = getRecentInputPrefill(String(site.recordId), 'PAYMENT');
                                                                             setAdjustmentForm({
                                                                                 carpenterRecordId: String(site.recordId),
                                                                                 type: 'PAYMENT',
                                                                                 employeeCount: '1',
-                                                                                reason: '',
+                                                                                reason: recent.reason || '',
                                                                                 amount: '',
                                                                                 paymentMethod: 'UPI / GPay'
                                                                             });
@@ -5702,7 +5775,17 @@ const CarpenterManagement = () => {
                                             <button
                                                 key={tag.id}
                                                 type="button"
-                                                onClick={() => setAdjustmentForm({ ...adjustmentForm, type: tag.id })}
+                                                onClick={() => {
+                                                    const recent = adjustmentForm.carpenterRecordId
+                                                        ? getRecentInputPrefill(adjustmentForm.carpenterRecordId, tag.id)
+                                                        : { reason: adjustmentForm.reason, employeeCount: adjustmentForm.employeeCount };
+                                                    setAdjustmentForm({
+                                                        ...adjustmentForm,
+                                                        type: tag.id,
+                                                        reason: recent.reason || '',
+                                                        employeeCount: recent.employeeCount || adjustmentForm.employeeCount
+                                                    });
+                                                }}
                                                 className={`px-3.5 py-2 rounded-full text-xs font-black uppercase tracking-wider border-2 transition-all ${
                                                     adjustmentForm.type === tag.id
                                                         ? `${tag.activeClass} shadow-sm`
@@ -5719,7 +5802,18 @@ const CarpenterManagement = () => {
                                     <select
                                         required
                                         value={adjustmentForm.carpenterRecordId}
-                                        onChange={(e) => setAdjustmentForm({ ...adjustmentForm, carpenterRecordId: e.target.value })}
+                                        onChange={(e) => {
+                                            const nextId = e.target.value;
+                                            const recent = nextId
+                                                ? getRecentInputPrefill(nextId, adjustmentForm.type)
+                                                : { reason: '', employeeCount: '1' };
+                                            setAdjustmentForm({
+                                                ...adjustmentForm,
+                                                carpenterRecordId: nextId,
+                                                reason: recent.reason || '',
+                                                employeeCount: recent.employeeCount || '1'
+                                            });
+                                        }}
                                         className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-slate-900 outline-none"
                                     >
                                         <option value="">-- Select Site & Carpenter --</option>
@@ -5733,6 +5827,22 @@ const CarpenterManagement = () => {
                                             );
                                         })}
                                     </select>
+                                    {adjustmentForm.carpenterRecordId && (() => {
+                                        const info = getRecentInputPrefill(adjustmentForm.carpenterRecordId, adjustmentForm.type);
+                                        if (!info.summary) return null;
+                                        return (
+                                            <div className="mt-1.5 px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-950 flex items-center justify-between gap-2">
+                                                <span className="truncate">{info.summary}</span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setAdjustmentForm((prev) => ({ ...prev, reason: info.reason }))}
+                                                    className="text-[10px] font-black uppercase text-amber-800 hover:underline shrink-0"
+                                                >
+                                                    Use Recent
+                                                </button>
+                                            </div>
+                                        );
+                                    })()}
                                 </div>
                                 {adjustmentForm.type === 'ADDITIONAL' && (
                                     <div>
