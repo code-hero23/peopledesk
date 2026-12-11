@@ -245,6 +245,8 @@ const CarpenterManagement = () => {
 
     // Modal: Add / Edit Carpenter Hub Record
     const [showHubModal, setShowHubModal] = useState(false);
+    const [isRefreshingAll, setIsRefreshingAll] = useState(false);
+    const [alertsSectionClosed, setAlertsSectionClosed] = useState(false);
     const [selectedHubIds, setSelectedHubIds] = useState([]);
     const [isBulkDeletingHub, setIsBulkDeletingHub] = useState(false);
     const [adjustments, setAdjustments] = useState([]);
@@ -410,6 +412,10 @@ const CarpenterManagement = () => {
     }, [user?.token, canCrudCarpenterHub, canViewAlerts]);
 
     useEffect(() => {
+        if (canCrudCarpenterHub && activeTab === 'ASSIGN_SITE') {
+            setActiveTab('CARPENTER_HUB');
+            return;
+        }
         if (!canCrudCarpenterHub && (activeTab === 'CARPENTER_HUB' || activeTab === 'CARPENTER_PAYMENTS')) {
             setActiveTab('ASSIGN_SITE');
             return;
@@ -1666,9 +1672,9 @@ const CarpenterManagement = () => {
     const formatCurrency = (val) => {
         const num = Number(val) || 0;
         if (num < 0) {
-            return `-₹${Math.abs(num).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+            return `-₹${Math.abs(num).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
         }
-        return `₹${num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        return `₹${num.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
     };
 
     // ==========================================
@@ -1890,21 +1896,21 @@ const CarpenterManagement = () => {
     }, [previewRows]);
 
     return (
-        <div className="min-h-screen bg-slate-50/60 p-4 sm:p-6 lg:p-8 space-y-6">
+        <div className="min-h-screen bg-slate-50/60 px-2 sm:px-3 pt-2 pb-24 sm:pb-28 space-y-3">
             {/* Top Banner */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl shadow-sm border border-slate-200/80">
-                <div className="flex items-center gap-3.5">
-                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-600 to-amber-500 flex items-center justify-center text-white shadow-lg shadow-amber-500/20">
-                        <Hammer size={24} />
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white px-4 py-3 rounded-xl shadow-sm border border-slate-200/80">
+                <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-amber-600 to-amber-500 flex items-center justify-center text-white shadow-md shadow-amber-500/20 flex-shrink-0">
+                        <Hammer size={20} />
                     </div>
-                    <div>
-                        <div className="flex items-center gap-2">
-                            <h1 className="text-xl sm:text-2xl font-black text-black tracking-tight">Carpenter Manager</h1>
-                            <span className="text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-950 border border-amber-300">
+                    <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                            <h1 className="text-lg sm:text-xl font-black text-black tracking-tight whitespace-nowrap">Carpenter Manager</h1>
+                            <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-100 text-amber-950 border border-amber-300 whitespace-nowrap">
                                 {isAdmin ? 'Admin' : isChiefExecutive ? 'Chief Executive Operator' : 'Vendor Management'}
                             </span>
                         </div>
-                        <p className="text-xs sm:text-sm text-slate-700 font-bold">
+                        <p className="text-xs text-slate-600 font-semibold truncate">
                             {activeTab === 'ASSIGN_SITE'
                                 ? 'Assign carpenters to client sites and track daily work done until completion'
                                 : 'Financial hub: client work orders, Cookscape rates, advances, and balances'}
@@ -1912,75 +1918,50 @@ const CarpenterManagement = () => {
                     </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+                <div className="flex flex-wrap lg:flex-nowrap items-center justify-end gap-2 flex-shrink-0">
                     <button
                         type="button"
-                        onClick={() => {
-                            fetchSiteAssignments();
-                            if (canAccessAdditionalRework) {
-                                dispatch(getCarpenterRecords());
-                                fetchAdjustments();
+                        disabled={isRefreshingAll}
+                        onClick={async () => {
+                            try {
+                                setIsRefreshingAll(true);
+                                setAlertsSectionClosed(false);
+                                const tasks = [fetchSiteAssignments(), fetchSystemProjects(), fetchAEList()];
+                                if (canAccessAdditionalRework) {
+                                    tasks.push(dispatch(getCarpenterRecords()).unwrap());
+                                    tasks.push(fetchAdjustments());
+                                }
+                                if (canViewAlerts) {
+                                    tasks.push(fetchRecentWorkLogs());
+                                }
+                                await Promise.allSettled(tasks);
+                                toast.success('Data refreshed');
+                            } finally {
+                                setIsRefreshingAll(false);
                             }
-                            fetchSystemProjects();
                         }}
                         title="Refresh Data"
-                        className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition-colors"
+                        className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition-colors disabled:opacity-60 flex-shrink-0"
                     >
-                        <RefreshCw size={16} className={loadingAssignments || carpenterLoading ? 'animate-spin' : ''} />
+                        <RefreshCw size={15} className={isRefreshingAll || loadingAssignments || carpenterLoading ? 'animate-spin' : ''} />
                     </button>
-
-                    {canAccessAdditionalRework && (
-                        <button
-                            type="button"
-                            onClick={() => setShowProjectSpendModal(true)}
-                            className="flex items-center gap-2 px-3.5 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-xl text-xs sm:text-sm font-black shadow-xs transition-all"
-                            title="View amount spent on each project so far"
-                        >
-                            <BarChart3 size={16} className="text-indigo-600" />
-                            <span>Project Spend</span>
-                        </button>
-                    )}
 
                     {/* Financial Project Imports: Admin & Chief Executive Operator Only */}
                     {canCrudCarpenterHub && (
-                        <>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setUploadFile(null);
-                                    setPreviewRows([]);
-                                    setUploadErrorMsg('');
-                                    setShowUploadProjectModal(true);
-                                }}
-                                className="flex items-center gap-2 px-3.5 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/90 rounded-xl text-xs sm:text-sm font-bold shadow-sm transition-all hover:scale-[1.02] active:scale-[0.98]"
-                                title="Upload Excel/CSV sheet with client, project, and value to reflect in Carpenter Hub & Assign Site"
-                            >
-                                <UploadCloud size={16} className="text-emerald-600" />
-                                <span>Upload Project Sheet</span>
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={handleLoadSheetSample}
-                                disabled={isLoadingSample}
-                                className="flex items-center gap-1.5 px-3 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-900 border border-rose-200 rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
-                                title="Load exact data from Excel sheet (Sabarish & Prem sites)"
-                            >
-                                <Sparkles size={15} className={`text-rose-600 ${isLoadingSample ? 'animate-spin' : ''}`} />
-                                <span>{isLoadingSample ? 'Loading...' : 'Load Sheet Data'}</span>
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={handleSyncSystemProjects}
-                                disabled={isSyncingProjects}
-                                className="hidden md:flex items-center gap-2 px-3 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs sm:text-sm font-bold transition-all disabled:opacity-50"
-                                title="Sync existing projects from system into Carpenter Manager"
-                            >
-                                <FolderSync size={16} className={isSyncingProjects ? 'animate-spin text-amber-600' : 'text-slate-600'} />
-                                <span>Sync Projects</span>
-                            </button>
-                        </>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setUploadFile(null);
+                                setPreviewRows([]);
+                                setUploadErrorMsg('');
+                                setShowUploadProjectModal(true);
+                            }}
+                            className="flex items-center gap-1.5 px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/90 rounded-lg text-xs font-bold shadow-xs transition-all whitespace-nowrap"
+                            title="Upload Excel/CSV sheet with client, project, and value to reflect in Carpenter Hub & Assign Site"
+                        >
+                            <UploadCloud size={15} className="text-emerald-600" />
+                            <span>Upload Project Sheet</span>
+                        </button>
                     )}
 
                     {/* Action buttons: Assign Site for User 1, 2, 3; Add Hub Record for User 1 & 2; Record Advance */}
@@ -1989,22 +1970,32 @@ const CarpenterManagement = () => {
                             <button
                                 type="button"
                                 onClick={() => handleOpenAssignModal()}
-                                className="flex items-center gap-2 px-4 sm:px-5 py-2.5 bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-700 hover:to-amber-600 text-white text-xs sm:text-sm font-bold rounded-xl shadow-md shadow-amber-500/25 transition-all hover:scale-[1.02] active:scale-[0.98]"
+                                className="flex items-center gap-1.5 px-3.5 py-2 bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-700 hover:to-amber-600 text-white text-xs font-bold rounded-lg shadow-sm shadow-amber-500/20 transition-all whitespace-nowrap"
                             >
-                                <Plus size={16} />
+                                <Plus size={15} />
                                 <span>Assign Site</span>
                             </button>
                         )
                     ) : activeTab === 'CARPENTER_HUB' ? (
                         canCrudCarpenterHub && (
-                            <button
-                                type="button"
-                                onClick={handleOpenHubAdd}
-                                className="flex items-center gap-2 px-4 sm:px-5 py-2.5 bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-700 hover:to-amber-600 text-white text-xs sm:text-sm font-bold rounded-xl shadow-md shadow-amber-500/25 transition-all hover:scale-[1.02] active:scale-[0.98]"
-                            >
-                                <Plus size={16} />
-                                <span>Add Record</span>
-                            </button>
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={() => handleOpenAssignModal()}
+                                    className="flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg shadow-xs transition-all whitespace-nowrap"
+                                >
+                                    <HardHat size={15} />
+                                    <span>Assign Site</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleOpenHubAdd}
+                                    className="flex items-center gap-1.5 px-3.5 py-2 bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-700 hover:to-amber-600 text-white text-xs font-bold rounded-lg shadow-sm shadow-amber-500/20 transition-all whitespace-nowrap"
+                                >
+                                    <Plus size={15} />
+                                    <span>Add Record</span>
+                                </button>
+                            </>
                         )
                     ) : (
                         canCrudCarpenterHub && (
@@ -2018,9 +2009,9 @@ const CarpenterManagement = () => {
                                         toast.info('Select a carpenter site below to record an advance payment.');
                                     }
                                 }}
-                                className="flex items-center gap-2 px-4 sm:px-5 py-2.5 bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-700 hover:to-amber-600 text-white text-xs sm:text-sm font-bold rounded-xl shadow-md shadow-amber-500/25 transition-all hover:scale-[1.02] active:scale-[0.98]"
+                                className="flex items-center gap-1.5 px-3.5 py-2 bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-700 hover:to-amber-600 text-white text-xs font-bold rounded-lg shadow-sm shadow-amber-500/20 transition-all whitespace-nowrap"
                             >
-                                <Plus size={16} />
+                                <Plus size={15} />
                                 <span>Record Advance</span>
                             </button>
                         )
@@ -2029,209 +2020,28 @@ const CarpenterManagement = () => {
             </div>
 
             {/* ========================================================= */}
-            {/* ADMIN & COO: LIVE SITE WORK LOGGED ALERT CARDS            */}
-            {/* ========================================================= */}
-            {canViewAlerts && (
-                <div className="bg-white p-4 sm:p-5 rounded-2xl border-2 border-slate-300 shadow-sm space-y-3">
-                    <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2.5">
-                            <div className="w-8 h-8 rounded-xl bg-amber-500 text-white flex items-center justify-center shadow-xs">
-                                <BellRing size={17} />
-                            </div>
-                            <div>
-                                <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-slate-900 flex items-center gap-1.5">
-                                    <span>Site Work Logged Alerts (Admin & COO Feed)</span>
-                                </h3>
-                                <p className="text-xs text-slate-700 font-bold">
-                                    Live updates when site carpenters log daily progress • Disappears automatically once viewed
-                                </p>
-                            </div>
-                        </div>
-                        <div className="flex items-center gap-2">
-                            <span className="text-xs font-black text-slate-900 bg-slate-100 border border-slate-300 px-2.5 py-1 rounded-full">
-                                {visibleRecentLogs.length} New Alert{visibleRecentLogs.length !== 1 ? 's' : ''}
-                            </span>
-                            {visibleRecentLogs.length > 0 && (
-                                <button
-                                    type="button"
-                                    onClick={handleClearAllAlerts}
-                                    className="px-2.5 py-1 text-xs font-black text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg transition-colors"
-                                    title="Mark all alerts as viewed and clear"
-                                >
-                                    Clear All
-                                </button>
-                            )}
-                            <button
-                                type="button"
-                                onClick={fetchRecentWorkLogs}
-                                className="p-1.5 text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors"
-                                title="Refresh Alerts"
-                            >
-                                <RefreshCw size={14} className={loadingRecentLogs ? 'animate-spin' : ''} />
-                            </button>
-                        </div>
-                    </div>
-
-                    {visibleRecentLogs.length > 0 ? (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                            {visibleRecentLogs.slice(0, 6).map((log) => {
-                                const siteTitle = log.clientName || log.siteName || 'Site Project';
-                                const activeCarpenter = log.activeCarpenterName || log.carpenterNames || 'Carpenter';
-                                const logDateStr = log.logDate ? new Date(log.logDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : 'Today';
-                                const timeAgo = log.createdAt ? new Date(log.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '';
-
-                                return (
-                                    <div
-                                        key={log.id}
-                                        onClick={() => {
-                                            handleDismissAlert(log.id);
-                                            openDetailsModal(log.assignmentId);
-                                        }}
-                                        className="bg-gradient-to-br from-amber-50/70 via-orange-50/40 to-white hover:from-amber-100/80 hover:to-orange-100/60 p-3.5 rounded-xl border-2 border-amber-300/80 hover:border-amber-500 transition-all cursor-pointer shadow-xs group relative"
-                                        title="Click to view site work (disappears from alerts once viewed)"
-                                    >
-                                        <div className="flex items-start justify-between gap-1 mb-1.5">
-                                            <div className="flex items-center gap-1.5 min-w-0">
-                                                <span className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0 animate-pulse" />
-                                                <span className="font-black text-black text-sm truncate group-hover:text-amber-800 transition-colors">
-                                                    {siteTitle}
-                                                </span>
-                                            </div>
-                                            <div className="flex items-center gap-1.5 flex-shrink-0">
-                                                <span className="text-[10px] font-black text-slate-700 font-mono whitespace-nowrap bg-white px-2 py-0.5 rounded border border-slate-300">
-                                                    {logDateStr} {timeAgo}
-                                                </span>
-                                                <button
-                                                    type="button"
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        handleDismissAlert(log.id);
-                                                    }}
-                                                    className="p-1 text-slate-400 hover:text-slate-800 rounded hover:bg-slate-200 transition-colors"
-                                                    title="Dismiss reminder"
-                                                >
-                                                    <X size={13} />
-                                                </button>
-                                            </div>
-                                        </div>
-
-                                        <div className="flex flex-wrap items-center gap-1.5 mb-2">
-                                            {log.aeName && (
-                                                <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-amber-150 text-amber-950 border border-amber-300">
-                                                    AE: {log.aeName}
-                                                </span>
-                                            )}
-                                            <span className="text-xs font-bold text-slate-900 flex items-center gap-1">
-                                                <HardHat size={13} className="text-amber-700 flex-shrink-0" />
-                                                <strong>{activeCarpenter}</strong>
-                                            </span>
-                                        </div>
-
-                                        <div className="flex items-center justify-between text-xs pt-2 border-t border-amber-200">
-                                            <div className="flex items-center gap-1.5">
-                                                <span className="font-mono font-black text-xs px-2 py-0.5 rounded bg-amber-600 text-white shadow-2xs">
-                                                    {log.progressPercentage}%
-                                                </span>
-                                                <span className="text-xs font-black text-slate-800">
-                                                    {log.carpentersCount || 1} Carpenter{log.carpentersCount > 1 ? 's' : ''}
-                                                    {log.laboursCount > 0 ? ` • ${log.laboursCount} Labour${log.laboursCount > 1 ? 's' : ''}` : ''}
-                                                </span>
-                                            </div>
-                                            <span className="text-xs font-black text-amber-900 group-hover:underline flex items-center gap-0.5">
-                                                <span>View Site</span>
-                                                <ArrowUpRight size={13} />
-                                            </span>
-                                        </div>
-
-                                        {log.remarks && (
-                                            <p className="text-xs text-slate-800 font-medium italic mt-2 line-clamp-1 bg-white/80 px-2 py-1 rounded border border-amber-200">
-                                                "{log.remarks}"
-                                            </p>
-                                        )}
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    ) : (
-                        <div className="py-4 text-center text-xs text-slate-700 font-bold bg-slate-50 rounded-xl border border-dashed border-slate-300">
-                            All site work logged alerts reviewed. New logged work will alert here automatically.
-                        </div>
-                    )}
-
-                    {/* Pending Payment & Adjustment Requests Alert for Admin & COO */}
-                    {canCrudCarpenterHub && adjustments.filter(a => a.status === 'PENDING').length > 0 && (
-                        <div className="mt-4 pt-4 border-t-2 border-amber-200">
-                            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                                <div className="flex items-center gap-2">
-                                    <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping" />
-                                    <span className="text-xs sm:text-sm font-black uppercase tracking-wider text-rose-900">
-                                        Pending Payment / Adjustment Requests ({adjustments.filter(a => a.status === 'PENDING').length})
-                                    </span>
-                                </div>
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setPaymentHistoryView('REQUEST');
-                                        setActiveTab('CARPENTER_PAYMENTS');
-                                    }}
-                                    className="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-black uppercase shadow-xs"
-                                >
-                                    Review All in Payment History
-                                </button>
-                            </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                                {adjustments.filter(a => a.status === 'PENDING').slice(0, 6).map((adj) => (
-                                    <div key={adj.id} className="p-3 bg-rose-50/70 border-2 border-rose-200 rounded-xl flex items-center justify-between gap-2">
-                                        <div className="min-w-0">
-                                            <div className="text-xs font-black text-slate-900 truncate">
-                                                {adj.carpenterRecord?.clientName} — {adj.carpenterRecord?.carpenterName}
-                                            </div>
-                                            <div className="text-[11px] font-bold text-slate-700">
-                                                {adj.type === 'PAYMENT' ? 'Payment Request' : adj.type === 'ADDITIONAL' ? 'Additional Payment' : 'Rework Payment'} • <span className="font-mono text-rose-700">{formatCurrency(adj.amount)}</span>
-                                            </div>
-                                            <div className="text-[10px] text-slate-500 truncate">
-                                                {adj.reason} {adj.requestedBy ? `• By ${adj.requestedBy}` : ''}
-                                            </div>
-                                        </div>
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                setApprovePaymentMethod('UPI / GPay');
-                                                setApprovingAdjustment(adj);
-                                            }}
-                                            className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-black uppercase shrink-0"
-                                        >
-                                            Approve & Pay
-                                        </button>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    )}
-                </div>
-            )}
-
-            {/* ========================================================= */}
             {/* TABS: ASSIGN SITE & CARPENTER HUB (HUB FOR USER 1 & 2)    */}
             {/* ========================================================= */}
             <div className="flex items-center gap-3 border-b-2 border-slate-200 pb-2">
-                <button
-                    type="button"
-                    onClick={() => setActiveTab('ASSIGN_SITE')}
-                    className={`flex items-center gap-2.5 px-5 py-2.5 rounded-xl font-black text-xs uppercase tracking-wider transition-all ${
-                        activeTab === 'ASSIGN_SITE'
-                            ? 'bg-amber-600 text-white shadow-md shadow-amber-500/20'
-                            : 'bg-white text-slate-800 hover:bg-slate-100 border-2 border-slate-300 shadow-xs'
-                    }`}
-                >
-                    <HardHat size={15} />
-                    <span>Assign Site</span>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                        activeTab === 'ASSIGN_SITE' ? 'bg-amber-700/60 text-white' : 'bg-slate-200 text-slate-900'
-                    }`}>
-                        {stats.total}
-                    </span>
-                </button>
+                {!canCrudCarpenterHub && (
+                    <button
+                        type="button"
+                        onClick={() => setActiveTab('ASSIGN_SITE')}
+                        className={`flex items-center gap-2.5 px-5 py-2.5 rounded-xl font-black text-xs uppercase tracking-wider transition-all ${
+                            activeTab === 'ASSIGN_SITE'
+                                ? 'bg-amber-600 text-white shadow-md shadow-amber-500/20'
+                                : 'bg-white text-slate-800 hover:bg-slate-100 border-2 border-slate-300 shadow-xs'
+                        }`}
+                    >
+                        <HardHat size={15} />
+                        <span>Assign Site</span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                            activeTab === 'ASSIGN_SITE' ? 'bg-amber-700/60 text-white' : 'bg-slate-200 text-slate-900'
+                        }`}>
+                            {stats.total}
+                        </span>
+                    </button>
+                )}
 
                 {canCrudCarpenterHub && (
                     <button
@@ -2644,10 +2454,10 @@ const CarpenterManagement = () => {
             {/* TAB CONTENT 2: CARPENTER HUB (FINANCIAL METRICS & ORDERS) */}
             {/* ========================================================= */}
             {activeTab === 'CARPENTER_HUB' && (
-                <div className="space-y-6">
+                <div className="space-y-3">
                     {/* Financial Metrics Cards (Matching Original Export Sheet) */}
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
-                        <div className="bg-white p-4 sm:p-5 rounded-2xl border-2 border-slate-300 shadow-sm">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                        <div className="bg-white p-3 sm:p-3.5 rounded-xl border-2 border-slate-300 shadow-sm">
                             <div className="flex items-center justify-between text-slate-700">
                                 <span className="text-xs font-black uppercase tracking-wider text-slate-800">Total Work Orders</span>
                                 <FileSpreadsheet size={18} className="text-blue-600" />
@@ -2658,7 +2468,7 @@ const CarpenterManagement = () => {
                             <span className="text-xs text-slate-700 font-bold mt-1 block">{hubMetrics.totalCount} Total Entries</span>
                         </div>
 
-                        <div className="bg-white p-4 sm:p-5 rounded-2xl border-2 border-slate-300 shadow-sm">
+                        <div className="bg-white p-3 sm:p-3.5 rounded-xl border-2 border-slate-300 shadow-sm">
                             <div className="flex items-center justify-between text-rose-800">
                                 <span className="text-xs font-black uppercase tracking-wider text-rose-900">Leo sir Rate (9%)</span>
                                 <TrendingUp size={18} className="text-rose-600" />
@@ -2669,7 +2479,7 @@ const CarpenterManagement = () => {
                             <span className="text-xs text-slate-700 font-bold mt-1 block">9% Labour Benchmark</span>
                         </div>
 
-                        <div className="bg-white p-4 sm:p-5 rounded-2xl border-2 border-slate-300 shadow-sm">
+                        <div className="bg-white p-3 sm:p-3.5 rounded-xl border-2 border-slate-300 shadow-sm">
                             <div className="flex items-center justify-between text-teal-800">
                                 <span className="text-xs font-black uppercase tracking-wider text-teal-950">Cookscape Rate</span>
                                 <IndianRupee size={18} className="text-teal-700" />
@@ -2680,7 +2490,7 @@ const CarpenterManagement = () => {
                             <span className="text-xs text-slate-700 font-bold mt-1 block">Contractor rate base</span>
                         </div>
 
-                        <div className="bg-white p-4 sm:p-5 rounded-2xl border-2 border-slate-300 shadow-sm">
+                        <div className="bg-white p-3 sm:p-3.5 rounded-xl border-2 border-slate-300 shadow-sm">
                             <div className="flex items-center justify-between text-emerald-800">
                                 <span className="text-xs font-black uppercase tracking-wider text-emerald-950">Advance Paid</span>
                                 <Wallet size={18} className="text-emerald-700" />
@@ -2691,7 +2501,7 @@ const CarpenterManagement = () => {
                             <span className="text-xs text-slate-700 font-bold mt-1 block">Disbursed to carpenters</span>
                         </div>
 
-                        <div className="bg-white p-4 sm:p-5 rounded-2xl border-2 border-slate-300 shadow-sm col-span-2 sm:col-span-1">
+                        <div className="bg-white p-3 sm:p-3.5 rounded-xl border-2 border-slate-300 shadow-sm col-span-2 sm:col-span-1">
                             <div className="flex items-center justify-between text-rose-800">
                                 <span className="text-xs font-black uppercase tracking-wider text-rose-950">Balance Payable</span>
                                 <AlertCircle size={18} className="text-rose-600" />
@@ -2702,6 +2512,185 @@ const CarpenterManagement = () => {
                             <span className="text-xs text-slate-700 font-bold mt-1 block">Cookscape - Advance</span>
                         </div>
                     </div>
+
+                    {/* Conditional Alerts Banner (Above Search Bar) */}
+                    {canViewAlerts && !alertsSectionClosed && (visibleRecentLogs.length > 0 || (canCrudCarpenterHub && adjustments.filter(a => a.status === 'PENDING').length > 0)) && (
+                        <div className="bg-white p-4 sm:p-5 rounded-2xl border-2 border-slate-300 shadow-sm space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2.5">
+                                    <div className="w-8 h-8 rounded-xl bg-amber-500 text-white flex items-center justify-center shadow-xs">
+                                        <BellRing size={17} />
+                                    </div>
+                                    <div>
+                                        <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-slate-900">
+                                            Alerts & Pending Requests (Admin & COO Feed)
+                                        </h3>
+                                        <p className="text-xs text-slate-600 font-semibold">
+                                            Only visible when new site work logs or pending payment requests exist
+                                        </p>
+                                    </div>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <span className="text-xs font-black text-slate-900 bg-slate-100 border border-slate-300 px-2.5 py-1 rounded-full">
+                                        {visibleRecentLogs.length + (canCrudCarpenterHub ? adjustments.filter(a => a.status === 'PENDING').length : 0)} Active
+                                    </span>
+                                    {visibleRecentLogs.length > 0 && (
+                                        <button
+                                            type="button"
+                                            onClick={handleClearAllAlerts}
+                                            className="px-2.5 py-1 text-xs font-black text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg transition-colors"
+                                            title="Clear site work alerts"
+                                        >
+                                            Clear All
+                                        </button>
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            fetchRecentWorkLogs();
+                                            if (canCrudCarpenterHub) fetchAdjustments();
+                                        }}
+                                        className="p-1.5 text-slate-600 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors"
+                                        title="Refresh Alerts"
+                                    >
+                                        <RefreshCw size={14} className={loadingRecentLogs ? 'animate-spin' : ''} />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setAlertsSectionClosed(true)}
+                                        className="p-1.5 text-slate-500 hover:text-rose-700 rounded-lg hover:bg-rose-50 transition-colors"
+                                        title="Close Alerts Section"
+                                    >
+                                        <X size={15} />
+                                    </button>
+                                </div>
+                            </div>
+
+                            {visibleRecentLogs.length > 0 && (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                                    {visibleRecentLogs.slice(0, 6).map((log) => {
+                                        const siteTitle = log.clientName || log.siteName || 'Site Project';
+                                        const activeCarpenter = log.activeCarpenterName || log.carpenterNames || 'Carpenter';
+                                        const logDateStr = log.logDate ? new Date(log.logDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : 'Today';
+                                        const timeAgo = log.createdAt ? new Date(log.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '';
+
+                                        return (
+                                            <div
+                                                key={log.id}
+                                                onClick={() => {
+                                                    handleDismissAlert(log.id);
+                                                    openDetailsModal(log.assignmentId);
+                                                }}
+                                                className="bg-gradient-to-br from-amber-50/70 via-orange-50/40 to-white hover:from-amber-100/80 hover:to-orange-100/60 p-3.5 rounded-xl border-2 border-amber-300/80 hover:border-amber-500 transition-all cursor-pointer shadow-xs group relative"
+                                                title="Click to view site work (disappears from alerts once viewed)"
+                                            >
+                                                <div className="flex items-start justify-between gap-1 mb-1.5">
+                                                    <div className="flex items-center gap-1.5 min-w-0">
+                                                        <span className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0 animate-pulse" />
+                                                        <span className="font-black text-black text-sm truncate group-hover:text-amber-800 transition-colors">
+                                                            {siteTitle}
+                                                        </span>
+                                                    </div>
+                                                    <div className="flex items-center gap-1.5 flex-shrink-0">
+                                                        <span className="text-[10px] font-black text-slate-700 font-mono whitespace-nowrap bg-white px-2 py-0.5 rounded border border-slate-300">
+                                                            {logDateStr} {timeAgo}
+                                                        </span>
+                                                        <button
+                                                            type="button"
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                handleDismissAlert(log.id);
+                                                            }}
+                                                            className="p-1 text-slate-400 hover:text-slate-800 rounded hover:bg-slate-200 transition-colors"
+                                                            title="Dismiss reminder"
+                                                        >
+                                                            <X size={13} />
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                                <div className="flex flex-wrap items-center gap-1.5 mb-2">
+                                                    {log.aeName && (
+                                                        <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-amber-150 text-amber-950 border border-amber-300">
+                                                            AE: {log.aeName}
+                                                        </span>
+                                                    )}
+                                                    <span className="text-xs font-bold text-slate-900 flex items-center gap-1">
+                                                        <HardHat size={13} className="text-amber-700 flex-shrink-0" />
+                                                        <strong>{activeCarpenter}</strong>
+                                                    </span>
+                                                </div>
+                                                <div className="flex items-center justify-between text-xs pt-2 border-t border-amber-200">
+                                                    <div className="flex items-center gap-1.5">
+                                                        <span className="font-mono font-black text-xs px-2 py-0.5 rounded bg-amber-600 text-white shadow-2xs">
+                                                            {log.progressPercentage}%
+                                                        </span>
+                                                        <span className="text-xs font-black text-slate-800">
+                                                            {log.carpentersCount || 1} Carpenter{log.carpentersCount > 1 ? 's' : ''}
+                                                            {log.laboursCount > 0 ? ` • ${log.laboursCount} Labour${log.laboursCount > 1 ? 's' : ''}` : ''}
+                                                        </span>
+                                                    </div>
+                                                    <span className="text-xs font-black text-amber-900 group-hover:underline flex items-center gap-0.5">
+                                                        <span>View Site</span>
+                                                        <ArrowUpRight size={13} />
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+
+                            {canCrudCarpenterHub && adjustments.filter(a => a.status === 'PENDING').length > 0 && (
+                                <div className="pt-3 border-t-2 border-amber-200">
+                                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                                        <div className="flex items-center gap-2">
+                                            <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping" />
+                                            <span className="text-xs sm:text-sm font-black uppercase tracking-wider text-rose-900">
+                                                Pending Payment / Adjustment Requests ({adjustments.filter(a => a.status === 'PENDING').length})
+                                            </span>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setPaymentHistoryView('REQUEST');
+                                                setActiveTab('CARPENTER_PAYMENTS');
+                                            }}
+                                            className="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-black uppercase shadow-xs"
+                                        >
+                                            Review All in Payment History
+                                        </button>
+                                    </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                                        {adjustments.filter(a => a.status === 'PENDING').slice(0, 6).map((adj) => (
+                                            <div key={adj.id} className="p-3 bg-rose-50/70 border-2 border-rose-200 rounded-xl flex items-center justify-between gap-2">
+                                                <div className="min-w-0">
+                                                    <div className="text-xs font-black text-slate-900 truncate">
+                                                        {adj.carpenterRecord?.clientName} — {adj.carpenterRecord?.carpenterName}
+                                                    </div>
+                                                    <div className="text-[11px] font-bold text-slate-700">
+                                                        {adj.type === 'PAYMENT' ? 'Payment Request' : adj.type === 'ADDITIONAL' ? 'Additional Payment' : 'Rework Payment'} • <span className="font-mono text-rose-700">{formatCurrency(adj.amount)}</span>
+                                                    </div>
+                                                    <div className="text-[10px] text-slate-500 truncate">
+                                                        {adj.reason} {adj.requestedBy ? `• By ${adj.requestedBy}` : ''}
+                                                    </div>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setApprovePaymentMethod('UPI / GPay');
+                                                        setApprovingAdjustment(adj);
+                                                    }}
+                                                    className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-black uppercase shrink-0"
+                                                >
+                                                    Approve & Pay
+                                                </button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    )}
 
                     {/* Filter & Export Bar */}
                     <div className="bg-white p-4 rounded-2xl border-2 border-slate-300 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -2770,37 +2759,35 @@ const CarpenterManagement = () => {
                     </div>
 
                     {/* Carpenter Hub Table (Enlarged, Remarks and Date removed) */}
-                    <div className="bg-white rounded-2xl border-2 border-slate-300 shadow-md overflow-hidden">
+                    <div className="bg-white rounded-xl border-2 border-slate-300 shadow-md overflow-hidden">
                         <div className="overflow-x-auto">
-                            <table className="w-full text-left border-collapse text-sm sm:text-base">
-                                <thead className="bg-slate-100 border-b-2 border-slate-300 text-slate-950 uppercase tracking-wider text-xs sm:text-sm font-black select-none">
+                            <table className="w-full text-left border-collapse text-[10.5px] xl:text-[11px]">
+                                <thead className="bg-slate-100 border-b-2 border-slate-300 text-slate-950 uppercase tracking-tight text-[9.5px] xl:text-[10px] font-black select-none">
                                     <tr>
                                         {canCrudCarpenterHub && (
-                                            <th className="py-2.5 px-3 w-10 text-center">
+                                            <th className="py-2 px-1 w-6 text-center">
                                                 <input
                                                     type="checkbox"
                                                     checked={filteredHubRecords.length > 0 && selectedHubIds.length === filteredHubRecords.length}
                                                     onChange={handleToggleHubSelectAll}
-                                                    className="w-4 h-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500 cursor-pointer"
+                                                    className="w-3.5 h-3.5 rounded border-slate-300 text-amber-600 focus:ring-amber-500 cursor-pointer"
                                                     title="Select all"
                                                 />
                                             </th>
                                         )}
-                                        <th className="py-2.5 px-3 w-12 text-center">#</th>
-                                        <th className="py-2.5 px-3 min-w-[130px]">AE NAME</th>
-                                        <th className="py-2.5 px-3 min-w-[180px]">Client Name</th>
-                                        <th className="py-2.5 px-3 min-w-[180px]">Site Name</th>
-                                        <th className="py-2.5 px-3 min-w-[160px]">Carpenter Name</th>
-                                        <th className="py-2.5 px-3 min-w-[160px] text-right bg-rose-100/80 text-rose-950 border-l-2 border-rose-300 font-black">Work Order value</th>
-                                        <th className="py-2.5 px-3 min-w-[140px] text-right bg-rose-100/80 text-rose-950 font-black">Leo sir Rate</th>
-                                        <th className="py-2.5 px-3 min-w-[150px] text-right bg-rose-100/80 text-rose-950 font-black">Cookscape Rate</th>
-                                        <th className="py-2.5 px-3 min-w-[140px] text-right bg-emerald-100/70 text-emerald-950 font-black">Additional Work (+)</th>
-                                        <th className="py-2.5 px-3 min-w-[130px] text-right bg-rose-100/80 text-rose-950 font-black">Rework (−)</th>
-                                        <th className="py-2.5 px-3 min-w-[130px] text-right bg-rose-100/80 text-rose-950 font-black">Advance</th>
-                                        <th className="py-2.5 px-3 min-w-[130px] text-right bg-rose-100/80 text-rose-950 border-r-2 border-rose-300 font-black">Balance</th>
-                                        <th className="py-2.5 px-3 min-w-[140px]">Status</th>
-                                        <th className="py-2.5 px-3 min-w-[180px]">Assigned Site Work</th>
-                                        <th className="py-2.5 px-3 w-24 text-right">Actions</th>
+                                        <th className="py-2 px-0.5 w-5 text-center">#</th>
+                                        <th className="py-2 px-1 w-[62px]">AE</th>
+                                        <th className="py-2 px-1.5 w-[96px]">Client</th>
+                                        <th className="py-2 px-1 w-[92px]">Site</th>
+                                        <th className="py-2 px-1 w-[80px]">Carpenter</th>
+                                        <th className="py-2 px-2 xl:px-2.5 text-right bg-rose-100/80 text-rose-950 border-l border-rose-300 font-black whitespace-nowrap">WO Value</th>
+                                        <th className="py-2 px-2 xl:px-2.5 text-right bg-rose-100/80 text-rose-950 font-black whitespace-nowrap">Leo (9%)</th>
+                                        <th className="py-2 px-2 xl:px-2.5 text-right bg-rose-100/80 text-rose-950 font-black whitespace-nowrap">CS Rate</th>
+                                        <th className="py-2 px-2 xl:px-2.5 text-right bg-rose-100/80 text-rose-950 font-black whitespace-nowrap">Advance</th>
+                                        <th className="py-2 px-2 xl:px-2.5 text-right bg-rose-100/80 text-rose-950 border-r border-rose-300 font-black whitespace-nowrap">Balance</th>
+                                        <th className="py-2 px-2 xl:px-2.5 min-w-[100px]">Status</th>
+                                        <th className="py-2 px-2 xl:px-2.5 min-w-[112px]">Assigned Site</th>
+                                        <th className="py-2 pl-2 pr-2.5 text-right w-14">Act</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-200">
@@ -2833,81 +2820,66 @@ const CarpenterManagement = () => {
                                             >
                                                 {canCrudCarpenterHub && (
                                                     <td
-                                                        className="py-2.5 px-3 text-center"
+                                                        className="py-1.5 px-1 text-center"
                                                         onClick={(e) => e.stopPropagation()}
                                                     >
                                                         <input
                                                             type="checkbox"
                                                             checked={selectedHubIds.includes(item.id)}
                                                             onChange={() => handleToggleHubSelect(item.id)}
-                                                            className="w-4 h-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500 cursor-pointer"
+                                                            className="w-3.5 h-3.5 rounded border-slate-300 text-amber-600 focus:ring-amber-500 cursor-pointer"
                                                         />
                                                     </td>
                                                 )}
-                                                <td className="py-2.5 px-3 text-center text-slate-800 font-mono font-black text-sm">
+                                                <td className="py-1.5 px-0.5 text-center text-slate-800 font-mono font-black text-[10.5px]">
                                                     {index + 1}
                                                 </td>
 
-                                                <td className="py-2.5 px-3">
-                                                    <span className={`px-2.5 py-1 rounded-lg text-xs font-black uppercase tracking-wider border-2 shadow-xs ${getAEPillStyle(item.aeName)}`}>
-                                                        {item.aeName || '—'}
-                                                    </span>
-                                                </td>
-
-                                                <td className="py-2.5 px-3 font-black text-black text-base sm:text-lg tracking-tight">
-                                                    {item.clientName || '—'}
-                                                </td>
-
-                                                <td className="py-2.5 px-3 font-bold text-slate-900 text-sm">
-                                                    {item.siteName || '—'}
-                                                </td>
-
-                                                <td className="py-2.5 px-3">
-                                                    <div className="flex items-center gap-1.5 font-black text-black text-sm sm:text-base">
-                                                        <HardHat size={16} className="text-amber-600 flex-shrink-0" />
-                                                        <span>{item.carpenterName || '—'}</span>
-                                                        {item.carpenterName && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    handleOpenHubEdit(item);
-                                                                }}
-                                                                className="p-1 text-slate-500 hover:text-amber-700 hover:bg-amber-100 rounded-lg transition-colors ml-1"
-                                                                title="Edit Carpenter / Details"
-                                                            >
-                                                                <PenTool size={13} className="text-amber-700" />
-                                                            </button>
-                                                        )}
+                                                <td className="py-1.5 px-1 w-[62px]">
+                                                    <div className="w-[58px]">
+                                                        <span className={`inline-block px-1 py-0.5 rounded text-[8.5px] font-black uppercase leading-tight break-words border ${getAEPillStyle(item.aeName)}`}>
+                                                            {item.aeName || '—'}
+                                                        </span>
                                                     </div>
                                                 </td>
 
-                                                <td className="py-2.5 px-3 text-right font-mono font-black text-base sm:text-lg text-black bg-rose-50/40 border-l-2 border-rose-200">
+                                                <td className="py-1.5 px-1.5 w-[96px]">
+                                                    <div className="w-[92px] font-black text-black text-[10.5px] xl:text-[11px] leading-tight break-words">
+                                                        {item.clientName || '—'}
+                                                    </div>
+                                                </td>
+
+                                                <td className="py-1.5 px-1 w-[92px]">
+                                                    <div className="w-[88px] font-bold text-slate-800 text-[10px] leading-tight break-words">
+                                                        {item.siteName || '—'}
+                                                    </div>
+                                                </td>
+
+                                                <td className="py-1.5 px-1 w-[80px]">
+                                                    <div className="w-[76px] flex items-center gap-1 font-black text-black text-[10px] leading-tight">
+                                                        <HardHat size={10} className="text-amber-600 flex-shrink-0" />
+                                                        <span className="break-words">{item.carpenterName || '—'}</span>
+                                                    </div>
+                                                </td>
+
+                                                <td className="py-1.5 px-2 xl:px-2.5 text-right font-mono font-black text-[11px] xl:text-xs text-black bg-rose-50/40 border-l border-rose-200 whitespace-nowrap">
                                                     {formatCurrency(woVal)}
                                                 </td>
 
-                                                <td className="py-2.5 px-3 text-right font-mono font-black text-base sm:text-lg text-rose-900 bg-rose-50/40" title={`0.09 of ${formatCurrency(woVal)}`}>
+                                                <td className="py-1.5 px-2 xl:px-2.5 text-right font-mono font-black text-[11px] xl:text-xs text-rose-900 bg-rose-50/40 whitespace-nowrap" title={`0.09 of ${formatCurrency(woVal)}`}>
                                                     {formatCurrency(leoVal)}
                                                 </td>
 
-                                                <td className="py-2.5 px-3 text-right font-mono font-black text-base sm:text-lg text-teal-950 bg-rose-50/40">
+                                                <td className="py-1.5 px-2 xl:px-2.5 text-right font-mono font-black text-[11px] xl:text-xs text-teal-950 bg-rose-50/40 whitespace-nowrap">
                                                     {formatCurrency(csVal)}
                                                 </td>
 
-                                                <td className="py-2.5 px-3 text-right font-mono font-black text-base sm:text-lg text-emerald-800 bg-emerald-50/40">
-                                                    {addWorkVal > 0 ? `+${formatCurrency(addWorkVal)}` : '—'}
-                                                </td>
-
-                                                <td className="py-2.5 px-3 text-right font-mono font-black text-base sm:text-lg text-rose-700 bg-rose-50/40">
-                                                    {reworkVal > 0 ? `−${formatCurrency(reworkVal)}` : '—'}
-                                                </td>
-
-                                                <td className="py-2.5 px-3 text-right font-mono font-black text-base sm:text-lg text-blue-950 bg-rose-50/40">
+                                                <td className="py-1.5 px-2 xl:px-2.5 text-right font-mono font-black text-[11px] xl:text-xs text-blue-950 bg-rose-50/40 whitespace-nowrap">
                                                     {formatCurrency(advVal)}
                                                 </td>
 
-                                                <td className="py-2.5 px-3 text-right font-mono font-black text-base sm:text-lg bg-rose-50/40 border-r-2 border-rose-200">
-                                                    <span className={`inline-block px-2.5 py-1 rounded-lg font-mono ${
+                                                <td className="py-1.5 px-2 xl:px-2.5 text-right font-mono font-black text-[11px] xl:text-xs bg-rose-50/40 border-r border-rose-200 whitespace-nowrap">
+                                                    <span className={`inline-block px-1.5 py-0.5 rounded font-mono whitespace-nowrap ${
                                                         balVal < 0
                                                             ? 'text-rose-900 bg-rose-100 border border-rose-400 font-black'
                                                             : 'text-emerald-950 bg-emerald-100 border border-emerald-400 font-black'
@@ -2916,68 +2888,89 @@ const CarpenterManagement = () => {
                                                     </span>
                                                 </td>
 
-                                                <td className="py-2.5 px-3">
-                                                    {(() => {
-                                                        const s = (item.status || 'Pending').trim();
-                                                        const lower = s.toLowerCase();
-                                                        if (lower.includes('snag')) {
+                                                <td className="py-1.5 px-2 xl:px-2.5 min-w-[100px]">
+                                                    <div className="space-y-1">
+                                                        {(() => {
+                                                            const s = (item.status || 'Pending').trim();
+                                                            const lower = s.toLowerCase();
+                                                            if (lower.includes('snag')) {
+                                                                return (
+                                                                    <span className="inline-block px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase bg-amber-100 text-amber-950 border border-amber-400 whitespace-nowrap">
+                                                                        Snag work
+                                                                    </span>
+                                                                );
+                                                            }
+                                                            if (lower.includes('completed')) {
+                                                                return (
+                                                                    <span className="inline-block px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase bg-emerald-100 text-emerald-950 border border-emerald-400 whitespace-nowrap">
+                                                                        Completed
+                                                                    </span>
+                                                                );
+                                                            }
+                                                            if (lower.includes('hold')) {
+                                                                return (
+                                                                    <span className="inline-block px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase bg-rose-100 text-rose-950 border border-rose-400 whitespace-nowrap">
+                                                                        Hold
+                                                                    </span>
+                                                                );
+                                                            }
                                                             return (
-                                                                <span className="px-3 py-1.5 rounded-full text-xs font-black uppercase tracking-wider bg-amber-100 text-amber-950 border border-amber-400">
-                                                                    Snag work
+                                                                <span className="inline-block px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase bg-blue-100 text-blue-950 border border-blue-400 whitespace-nowrap">
+                                                                    {s}
                                                                 </span>
                                                             );
-                                                        }
-                                                        if (lower.includes('completed')) {
-                                                            return (
-                                                                <span className="px-3 py-1.5 rounded-full text-xs font-black uppercase tracking-wider bg-emerald-100 text-emerald-950 border border-emerald-400">
-                                                                    Completed
-                                                                </span>
-                                                            );
-                                                        }
-                                                        if (lower.includes('hold')) {
-                                                            return (
-                                                                <span className="px-3 py-1.5 rounded-full text-xs font-black uppercase tracking-wider bg-rose-100 text-rose-950 border border-rose-400">
-                                                                    Hold
-                                                                </span>
-                                                            );
-                                                        }
-                                                        return (
-                                                            <span className="px-3 py-1.5 rounded-full text-xs font-black uppercase tracking-wider bg-blue-100 text-blue-950 border border-blue-400">
-                                                                {s}
-                                                            </span>
-                                                        );
-                                                    })()}
-                                                </td>
-
-                                                <td className="py-2.5 px-3" onClick={(e) => e.stopPropagation()}>
-                                                    {linkedAssign ? (
-                                                        <div className="bg-blue-50/90 border-2 border-blue-200 rounded-xl p-2 text-xs min-w-[150px] space-y-1">
-                                                            <div className="flex items-center justify-between gap-1">
-                                                                <span className="text-[11px] font-black uppercase text-blue-950 flex items-center gap-1">
-                                                                    <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse"></span>
-                                                                    <span>Site Active</span>
-                                                                </span>
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => openDetailsModal(linkedAssign.id)}
-                                                                    className="text-[11px] font-black text-blue-900 hover:text-blue-950 underline flex items-center gap-0.5"
-                                                                    title="View Day-by-Day Daily Logs & Site Photos"
-                                                                >
-                                                                    <span>Logs ({linkedAssign.totalLogsCount || 0})</span>
-                                                                    <Eye size={12} />
-                                                                </button>
-                                                            </div>
-                                                            <div className="space-y-1">
-                                                                <div className="flex items-center justify-between text-xs">
-                                                                    <span className="font-mono font-black text-black">{linkedAssign.progressPercentage || 0}%</span>
-                                                                    <span className="text-[10px] font-black text-slate-700 uppercase">{linkedAssign.status}</span>
+                                                        })()}
+                                                        {linkedAssign && (
+                                                            <div className="space-y-0.5">
+                                                                <div className="flex items-center justify-between text-[9px] font-mono font-black text-slate-800">
+                                                                    <span>{linkedAssign.progressPercentage || 0}%</span>
                                                                 </div>
-                                                                <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
+                                                                <div className="w-full bg-slate-200 border border-slate-300/60 h-1.5 rounded-full overflow-hidden">
                                                                     <div
-                                                                        className={`h-full ${getProgressColor(linkedAssign.progressPercentage || 0)} rounded-full`}
+                                                                        className="h-full bg-[#39FF14] rounded-full shadow-[0_0_6px_rgba(57,255,20,0.55)]"
                                                                         style={{ width: `${linkedAssign.progressPercentage || 0}%` }}
                                                                     />
                                                                 </div>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                </td>
+
+                                                <td className="py-1.5 px-2 xl:px-2.5 min-w-[112px]" onClick={(e) => e.stopPropagation()}>
+                                                    {linkedAssign ? (
+                                                        <div className="bg-blue-50/90 border border-blue-200 rounded-lg px-2 py-1.5 text-[10px] space-y-1">
+                                                            <div className="flex items-center justify-between gap-1">
+                                                                <span className="text-[9px] font-black uppercase text-blue-950 flex items-center gap-1 whitespace-nowrap">
+                                                                    <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse"></span>
+                                                                    <span>Active</span>
+                                                                </span>
+                                                            </div>
+                                                            <div className="flex items-center gap-0.5 pt-0.5 border-t border-blue-200/70">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleOpenDailyLogModal(linkedAssign)}
+                                                                    className="flex-1 inline-flex items-center justify-center gap-0.5 px-1 py-0.5 bg-amber-600 hover:bg-amber-700 text-white rounded text-[9px] font-black uppercase whitespace-nowrap"
+                                                                    title="Log Daily Work"
+                                                                >
+                                                                    <Plus size={10} />
+                                                                    <span>Log</span>
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleOpenAssignModal(linkedAssign)}
+                                                                    className="p-0.5 text-blue-800 hover:bg-blue-200/70 rounded"
+                                                                    title="Edit Site Assignment"
+                                                                >
+                                                                    <Pencil size={11} />
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleDeleteAssignment(linkedAssign.id, linkedAssign.clientName || linkedAssign.siteName)}
+                                                                    className="p-0.5 text-rose-700 hover:bg-rose-100 rounded"
+                                                                    title="Delete Site Assignment"
+                                                                >
+                                                                    <Trash2 size={11} />
+                                                                </button>
                                                             </div>
                                                         </div>
                                                     ) : (
@@ -2998,31 +2991,30 @@ const CarpenterManagement = () => {
                                                                     carpenterRecordId: item.id,
                                                                     workOrderValue: item.workOrderValue || ''
                                                                 });
-                                                                setActiveTab('ASSIGN_SITE');
                                                                 setShowAssignModal(true);
                                                             }}
-                                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 rounded-xl text-xs font-black transition-all shadow-xs"
+                                                            className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 rounded-md text-[10px] font-black transition-all whitespace-nowrap"
                                                             title="Assign carpenter to site for this project"
                                                         >
-                                                            <HardHat size={13} className="text-amber-700" />
-                                                            <span>+ Assign Site</span>
+                                                            <HardHat size={11} className="text-amber-700" />
+                                                            <span>+ Assign</span>
                                                         </button>
                                                     )}
                                                 </td>
 
-                                                <td className="py-2.5 px-3 text-right" onClick={(e) => e.stopPropagation()}>
+                                                <td className="py-1.5 pl-2 pr-2.5 text-right" onClick={(e) => e.stopPropagation()}>
                                                     {canManage && (
-                                                        <div className="flex items-center justify-end gap-1.5">
+                                                        <div className="flex items-center justify-end gap-0.5">
                                                             <button
                                                                 type="button"
                                                                 onClick={(e) => {
                                                                     e.stopPropagation();
                                                                     handleOpenHubEdit(item);
                                                                 }}
-                                                                className="p-1.5 text-slate-700 hover:text-amber-700 hover:bg-amber-100 rounded-xl transition-colors"
+                                                                className="p-1 text-slate-700 hover:text-amber-700 hover:bg-amber-100 rounded-lg transition-colors"
                                                                 title="Edit Record"
                                                             >
-                                                                <Pencil size={15} />
+                                                                <Pencil size={13} />
                                                             </button>
                                                             <button
                                                                 type="button"
@@ -3030,10 +3022,10 @@ const CarpenterManagement = () => {
                                                                     e.stopPropagation();
                                                                     handleHubDelete(item.id);
                                                                 }}
-                                                                className="p-1.5 text-slate-700 hover:text-rose-700 hover:bg-rose-100 rounded-xl transition-colors"
+                                                                className="p-1 text-slate-700 hover:text-rose-700 hover:bg-rose-100 rounded-lg transition-colors"
                                                                 title="Delete Record"
                                                             >
-                                                                <Trash2 size={15} />
+                                                                <Trash2 size={13} />
                                                             </button>
                                                         </div>
                                                     )}
@@ -3041,15 +3033,149 @@ const CarpenterManagement = () => {
                                             </tr>
                                         );
                                     })}
+                                    {/* Unlinked Site Assignments rendered directly inside the Carpenter Hub Table */}
+                                    {(assignments || [])
+                                        .filter((a) => !findLinkedHubRecord(a))
+                                        .filter((a) => {
+                                            if (hubSelectedAE !== 'ALL' && (a.aeName || '').toLowerCase() !== hubSelectedAE.toLowerCase()) return false;
+                                            if (hubSearchTerm.trim()) {
+                                                const q = hubSearchTerm.trim().toLowerCase();
+                                                const txt = `${a.aeName || ''} ${a.clientName || ''} ${a.siteName || ''} ${a.siteAddress || ''} ${a.carpenterName || ''}`.toLowerCase();
+                                                if (!txt.includes(q)) return false;
+                                            }
+                                            return true;
+                                        })
+                                        .map((site, uIdx) => (
+                                            <tr
+                                                key={`unlinked-${site.id}`}
+                                                onClick={() => openDetailsModal(site.id)}
+                                                className="bg-blue-50/30 hover:bg-blue-50/70 transition-colors border-b border-slate-200 cursor-pointer"
+                                                title="Site assigned without financial Hub entry yet"
+                                            >
+                                                {canCrudCarpenterHub && (
+                                                    <td className="py-1.5 px-1 text-center text-slate-400 text-[10.5px]">—</td>
+                                                )}
+                                                <td className="py-1.5 px-0.5 text-center text-slate-800 font-mono font-black text-[10.5px]">
+                                                    {filteredHubRecords.length + uIdx + 1}
+                                                </td>
+                                                <td className="py-1.5 px-1 w-[62px]">
+                                                    <div className="w-[58px]">
+                                                        <span className={`inline-block px-1 py-0.5 rounded text-[8.5px] font-black uppercase leading-tight break-words border ${getAEPillStyle(site.aeName)}`}>
+                                                            {site.aeName || '—'}
+                                                        </span>
+                                                    </div>
+                                                </td>
+                                                <td className="py-1.5 px-1.5 w-[96px]">
+                                                    <div className="w-[92px] font-black text-black text-[10.5px] xl:text-[11px] leading-tight break-words">
+                                                        {site.clientName || site.siteName || '—'}
+                                                    </div>
+                                                </td>
+                                                <td className="py-1.5 px-1 w-[92px]">
+                                                    <div className="w-[88px] font-bold text-slate-800 text-[10px] leading-tight break-words">
+                                                        {site.siteAddress || site.siteName || '—'}
+                                                    </div>
+                                                </td>
+                                                <td className="py-1.5 px-1 w-[80px]">
+                                                    <div className="w-[76px] flex items-center gap-1 font-black text-black text-[10px] leading-tight">
+                                                        <HardHat size={10} className="text-amber-600 flex-shrink-0" />
+                                                        <span className="break-words">{site.carpenterName || '—'}</span>
+                                                    </div>
+                                                </td>
+                                                <td colSpan={5} className="py-1.5 px-2 xl:px-2.5 text-center bg-rose-50/30 border-x border-rose-200" onClick={(e) => e.stopPropagation()}>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setEditingHubRecord(null);
+                                                            setPendingLinkAssignmentId(site.id);
+                                                            setIsCustomHubAE(false);
+                                                            setHubFormData({
+                                                                aeName: site.aeName || '',
+                                                                clientName: site.clientName || site.siteName || '',
+                                                                siteName: site.siteAddress || site.siteName || '',
+                                                                carpenterName: site.carpenterName || '',
+                                                                workOrderValue: '',
+                                                                leoSirRate: '',
+                                                                cookscapeRate: '',
+                                                                additionalWorkPayment: '',
+                                                                reworkPayment: '',
+                                                                advance: '',
+                                                                remarks: `Linked to Site Assignment #${site.id}`,
+                                                                status: 'On process-90%'
+                                                            });
+                                                            setShowHubModal(true);
+                                                        }}
+                                                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-black shadow-xs transition-colors whitespace-nowrap"
+                                                    >
+                                                        <Plus size={11} />
+                                                        <span>Add to Hub</span>
+                                                    </button>
+                                                </td>
+                                                <td className="py-1.5 px-2 xl:px-2.5 min-w-[100px]">
+                                                    <div className="space-y-1">
+                                                        <span className="inline-block px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase bg-blue-100 text-blue-950 border border-blue-400 whitespace-nowrap">
+                                                            {site.status || 'IN_PROGRESS'}
+                                                        </span>
+                                                        <div className="space-y-0.5">
+                                                            <div className="flex items-center justify-between text-[9px] font-mono font-black text-slate-800">
+                                                                <span>{site.progressPercentage || 0}%</span>
+                                                            </div>
+                                                            <div className="w-full bg-slate-200 border border-slate-300/60 h-1.5 rounded-full overflow-hidden">
+                                                                <div
+                                                                    className="h-full bg-[#39FF14] rounded-full shadow-[0_0_6px_rgba(57,255,20,0.55)]"
+                                                                    style={{ width: `${site.progressPercentage || 0}%` }}
+                                                                />
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </td>
+                                                <td className="py-1.5 px-2 xl:px-2.5 min-w-[112px]" onClick={(e) => e.stopPropagation()}>
+                                                    <div className="bg-blue-50/90 border border-blue-200 rounded-lg px-2 py-1.5 text-[10px] space-y-1">
+                                                        <div className="flex items-center justify-between gap-1">
+                                                            <span className="text-[9px] font-black uppercase text-blue-950 flex items-center gap-1 whitespace-nowrap">
+                                                                <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse"></span>
+                                                                <span>Active</span>
+                                                            </span>
+                                                        </div>
+                                                        <div className="flex items-center gap-0.5 pt-0.5 border-t border-blue-200/70">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleOpenDailyLogModal(site)}
+                                                                className="flex-1 inline-flex items-center justify-center gap-0.5 px-1 py-0.5 bg-amber-600 hover:bg-amber-700 text-white rounded text-[9px] font-black uppercase whitespace-nowrap"
+                                                            >
+                                                                <Plus size={10} />
+                                                                <span>Log</span>
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleOpenAssignModal(site)}
+                                                                className="p-0.5 text-blue-800 hover:bg-blue-200/70 rounded"
+                                                                title="Edit Site Assignment"
+                                                            >
+                                                                <Pencil size={11} />
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleDeleteAssignment(site.id, site.clientName || site.siteName)}
+                                                                className="p-0.5 text-rose-700 hover:bg-rose-100 rounded"
+                                                                title="Delete Site Assignment"
+                                                            >
+                                                                <Trash2 size={11} />
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                </td>
+                                                <td className="py-1.5 pl-2 pr-2.5 text-right text-slate-400 text-[10.5px]">—</td>
+                                            </tr>
+                                        ))}
                                 </tbody>
                             </table>
 
-                            {filteredHubRecords.length === 0 && !carpenterLoading && (
+                            {filteredHubRecords.length === 0 && (assignments || []).filter((a) => !findLinkedHubRecord(a)).length === 0 && !carpenterLoading && (
                                 <div className="py-16 text-center text-slate-400 bg-white">
                                     <Wallet size={36} className="mx-auto mb-2 opacity-30 text-amber-600" />
                                     <p className="font-bold text-slate-700">No Carpenter Hub Records Found</p>
                                     <p className="text-xs text-slate-400 mt-1">
-                                        Click "+ Add Carpenter Record" to log work orders and payment advances.
+                                        Click "+ Add Record" to log work orders and payment advances.
                                     </p>
                                 </div>
                             )}

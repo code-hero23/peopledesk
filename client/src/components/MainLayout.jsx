@@ -18,6 +18,7 @@ const Layout = () => {
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
     const isDecoraAI = location.pathname === '/decora-ai';
+    const isCarpenterMgmt = location.pathname.includes('carpenter-management');
 
     useEffect(() => {
         if (user) {
@@ -76,7 +77,7 @@ const Layout = () => {
                     </div>
                 </header>
 
-                <main className={`flex-1 overflow-y-auto ${isDecoraAI ? 'p-0' : 'p-6 md:p-8'}`}>
+                <main className={`flex-1 overflow-y-auto ${isDecoraAI || isCarpenterMgmt ? 'p-0' : 'p-6 md:p-8'}`}>
                     {!isDecoraAI && <NoticeBoard />}
                     <Outlet />
                 </main>
