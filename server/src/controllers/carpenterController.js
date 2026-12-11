@@ -235,71 +235,135 @@ const exportCarpenterRecords = async (req, res) => {
         });
 
         const workbook = new ExcelJS.Workbook();
-        const worksheet = workbook.addWorksheet('Carpenter Records');
+        const worksheet = workbook.addWorksheet('Sheet1');
 
+        // Exact column layout matching company carpenter ledger sheet (A..L)
         worksheet.columns = [
-            { header: 'AE NAME', key: 'aeName', width: 16 },
-            { header: 'Client Name', key: 'clientName', width: 28 },
-            { header: 'Site Name', key: 'siteName', width: 36 },
-            { header: 'Carpenter Name', key: 'carpenterName', width: 22 },
-            { header: 'Work Order value', key: 'workOrderValue', width: 20 },
-            { header: 'Leo sir Rate', key: 'leoSirRate', width: 18 },
-            { header: 'Cookscape Rate', key: 'cookscapeRate', width: 18 },
-            { header: 'Advance', key: 'advance', width: 16 },
-            { header: 'Balance', key: 'balance', width: 16 },
-            { header: 'Status', key: 'status', width: 20 },
-            { header: 'Remarks', key: 'remarks', width: 32 }
+            { key: 'sno', width: 6 },
+            { key: 'aeName', width: 15 },
+            { key: 'clientName', width: 22 },
+            { key: 'siteName', width: 28 },
+            { key: 'carpenterName', width: 22 },
+            { key: 'workOrderValue', width: 18 },
+            { key: 'leoSirRate', width: 16 },
+            { key: 'cookscapeRate', width: 16 },
+            { key: 'advance', width: 16 },
+            { key: 'balance', width: 22 },
+            { key: 'status', width: 16 },
+            { key: 'remarks', width: 24 }
         ];
 
-        records.forEach(record => {
+        const thinBorder = {
+            top: { style: 'thin', color: { argb: 'FF000000' } },
+            left: { style: 'thin', color: { argb: 'FF000000' } },
+            bottom: { style: 'thin', color: { argb: 'FF000000' } },
+            right: { style: 'thin', color: { argb: 'FF000000' } }
+        };
+
+        // Row 1: Bright green banner row with "On Going Site" in Col E (5)
+        const bannerRow = worksheet.addRow(['', '', '', '', 'On Going Site', '', '', '', '', '', '', '']);
+        bannerRow.height = 28;
+        for (let c = 1; c <= 12; c++) {
+            const cell = bannerRow.getCell(c);
+            cell.fill = {
+                type: 'pattern',
+                pattern: 'solid',
+                fgColor: { argb: 'FF00FF00' }
+            };
+            cell.font = { bold: true, color: { argb: 'FF000000' }, size: 10 };
+            cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+        }
+
+        // Row 2: Column Headers (Col A blank S.No, Col K blank Status)
+        const headerRow = worksheet.addRow([
+            '',
+            'AE NAME',
+            'Client Name',
+            'Site Name',
+            'Carpenter Name',
+            'Work Order value',
+            'Leo sir Rate',
+            'Cookscape Rate',
+            'Advance',
+            'Balance',
+            '',
+            'Remarks'
+        ]);
+        headerRow.height = 28;
+        for (let c = 1; c <= 12; c++) {
+            const cell = headerRow.getCell(c);
+            cell.border = thinBorder;
+            cell.font = { bold: true, color: { argb: 'FF000000' }, size: 10 };
+            cell.alignment = {
+                vertical: 'bottom',
+                horizontal: (c >= 6 && c <= 7) ? 'right' : 'left',
+                wrapText: true
+            };
+            if (c === 6 || c === 7) {
+                cell.fill = {
+                    type: 'pattern',
+                    pattern: 'solid',
+                    fgColor: { argb: 'FFF4CCCC' } // soft pink matching Work Order & Leo Sir Rate columns
+                };
+            }
+        }
+
+        records.forEach((record, idx) => {
             const wo = Number(record.workOrderValue) || 0;
             const leo = (record.leoSirRate != null && !isNaN(Number(record.leoSirRate)) && Number(record.leoSirRate) > 0)
                 ? Number(record.leoSirRate)
                 : (wo * 0.09);
             const cs = Number(record.cookscapeRate) || 0;
+            const addWork = Number(record.additionalWorkPayment) || 0;
+            const rework = Number(record.reworkPayment) || 0;
             const adv = Number(record.advance) || 0;
-            const bal = cs - adv;
+            const bal = cs + addWork - rework - adv;
 
-            const row = worksheet.addRow({
-                aeName: record.aeName || '',
-                clientName: record.clientName || '',
-                siteName: record.siteName || '',
-                carpenterName: record.carpenterName || '',
-                workOrderValue: wo,
-                leoSirRate: leo,
-                cookscapeRate: cs,
-                advance: adv,
-                balance: bal,
-                status: record.status || '',
-                remarks: record.remarks || ''
-            });
+            const row = worksheet.addRow([
+                idx + 1,
+                record.aeName || '',
+                record.clientName || '',
+                record.siteName || '',
+                record.carpenterName || '',
+                wo,
+                leo,
+                cs,
+                adv,
+                bal,
+                record.status || '',
+                record.remarks || ''
+            ]);
+            row.height = 24;
 
-            // Currency formatting for financial columns
-            [5, 6, 7, 8, 9].forEach(colIndex => {
-                const cell = row.getCell(colIndex);
-                cell.numFmt = '₹#,##0.00;[Red]-₹#,##0.00;"₹0.00"';
-            });
-        });
-
-        // Styling the header row to match user's Excel sheet
-        const headerRow = worksheet.getRow(1);
-        headerRow.height = 24;
-        headerRow.eachCell((cell, colNumber) => {
-            cell.font = { bold: true, color: { argb: 'FF1F2937' }, size: 10 };
-            cell.alignment = { vertical: 'middle', horizontal: colNumber >= 5 && colNumber <= 9 ? 'right' : 'left' };
-            // Financial columns 5-9 get soft rose/pink background matching the screenshot
-            if (colNumber >= 5 && colNumber <= 9) {
-                cell.fill = {
-                    type: 'pattern',
-                    pattern: 'solid',
-                    fgColor: { argb: 'FFFCE8E6' } // soft pink/salmon
+            for (let c = 1; c <= 12; c++) {
+                const cell = row.getCell(c);
+                cell.border = thinBorder;
+                cell.alignment = {
+                    vertical: 'bottom',
+                    horizontal: (c === 1 || (c >= 6 && c <= 10)) ? 'right' : 'left',
+                    wrapText: true
                 };
-            } else {
-                cell.fill = {
-                    type: 'pattern',
-                    pattern: 'solid',
-                    fgColor: { argb: 'FFF3F4F6' } // soft slate gray
-                };
+
+                if (c === 6 || c === 7) {
+                    cell.fill = {
+                        type: 'pattern',
+                        pattern: 'solid',
+                        fgColor: { argb: 'FFF4CCCC' }
+                    };
+                }
+
+                if (c >= 6 && c <= 10) {
+                    cell.numFmt = '₹ #,##0.00;-₹ #,##0.00;"₹ 0.00"';
+                    cell.font = {
+                        bold: true,
+                        size: 10,
+                        color: { argb: (c === 10 && bal < 0) ? 'FFFF0000' : 'FF000000' }
+                    };
+                } else if (c === 1) {
+                    cell.font = { bold: true, size: 10, color: { argb: 'FF000000' } };
+                } else {
+                    cell.font = { size: 10, color: { argb: 'FF000000' } };
+                }
             }
         });
 
@@ -399,6 +463,11 @@ const createAdjustment = async (req, res) => {
         }
 
         const isApprover = isAdmin(req.user) || isChiefExecutive(req.user);
+        if (!isApprover && type === 'PAYMENT') {
+            return res.status(403).json({
+                message: 'Carpenter Management can only request Additional Work or Rework. Regular uploaded work payments are released by COO / Admin after reviewing progress.'
+            });
+        }
         const adjustment = await prisma.carpenterAdjustment.create({
             data: {
                 carpenterRecordId: recordId,

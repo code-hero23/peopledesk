@@ -191,7 +191,7 @@ const Sidebar = ({ isMobileOpen, onMobileClose }) => {
     return (
         <aside
             className={`bg-[#0a0a0c] text-white flex-shrink-0 flex flex-col transition-all duration-300 ease-in-out shadow-2xl
-                fixed md:relative z-[70] h-full border-r border-white/5 backdrop-blur-3xl font-sans
+                fixed md:relative z-[70] md:z-20 h-full border-r border-white/5 backdrop-blur-3xl font-sans
                 ${isMobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
                 ${isCollapsed ? 'w-20' : 'w-64'}
             `}

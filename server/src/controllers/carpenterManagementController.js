@@ -923,6 +923,8 @@ const importProjectDetails = async (req, res) => {
     try {
         let rawRows = [];
 
+        const normalizeKey = (k) => String(k || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
         if (req.file) {
             let workbook;
             if (req.file.buffer) {
@@ -936,10 +938,52 @@ const importProjectDetails = async (req, res) => {
             }
 
             const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-            rawRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+            const matrix = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
 
             if (req.file.path) {
                 try { fs.unlinkSync(req.file.path); } catch (e) { }
+            }
+
+            // Detect actual header row (supports Row 1 banner like "On Going Site" + Row 2 headers, or Row 1 headers)
+            const knownHeaderTokens = new Set([
+                'aename', 'ae', 'clientname', 'client', 'customer', 'customername',
+                'sitename', 'site', 'projectname', 'project', 'carpentername', 'carpenter',
+                'workordervalue', 'workorder', 'wovalue', 'projectvalue', 'leosirrate',
+                'cookscaperate', 'advance', 'balance', 'remarks'
+            ]);
+
+            let headerRowIdx = 0;
+            for (let r = 0; r < Math.min(10, matrix.length); r++) {
+                const rowCells = Array.isArray(matrix[r]) ? matrix[r] : [];
+                const matches = rowCells.filter(cell => knownHeaderTokens.has(normalizeKey(cell))).length;
+                if (matches >= 2) {
+                    headerRowIdx = r;
+                    break;
+                }
+            }
+
+            const headerRow = Array.isArray(matrix[headerRowIdx]) ? matrix[headerRowIdx] : [];
+            const normalizedHeaders = headerRow.map(h => normalizeKey(h));
+            const hasExplicitStatusCol = normalizedHeaders.some(k => k === 'status' || k === 'projectstatus');
+            const balanceColIdx = normalizedHeaders.indexOf('balance');
+            const remarksColIdx = normalizedHeaders.indexOf('remarks');
+
+            for (let r = headerRowIdx + 1; r < matrix.length; r++) {
+                const cells = Array.isArray(matrix[r]) ? matrix[r] : [];
+                if (cells.every(c => String(c ?? '').trim() === '')) continue;
+
+                const rowObj = {};
+                for (let c = 0; c < Math.max(headerRow.length, cells.length); c++) {
+                    const key = normalizedHeaders[c];
+                    const val = cells[c];
+                    if (key) {
+                        rowObj[key] = val;
+                    } else if (!hasExplicitStatusCol && ((balanceColIdx !== -1 && c === balanceColIdx + 1) || (remarksColIdx !== -1 && c === remarksColIdx - 1))) {
+                        // Col K between Balance and Remarks has blank header and stores Status (e.g. "Snag work", "On process-90%")
+                        rowObj.status = val;
+                    }
+                }
+                rawRows.push(rowObj);
             }
         } else if (Array.isArray(req.body.rows)) {
             rawRows = req.body.rows;
@@ -950,8 +994,6 @@ const importProjectDetails = async (req, res) => {
         if (!rawRows || rawRows.length === 0) {
             return res.status(400).json({ message: 'No project rows found in uploaded file' });
         }
-
-        const normalizeKey = (k) => String(k || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
         const imported = [];
         const errors = [];
@@ -976,7 +1018,12 @@ const importProjectDetails = async (req, res) => {
             const rawCS = n.cookscaperate ?? n.cookscape ?? n.csrate ?? n.labourrate ?? n.carpenterrate ?? null;
             const rawAdv = n.advance ?? n.advancepaid ?? n.advanceamount ?? 0;
             const status = String(n.status || n.projectstatus || 'On process-90%').trim();
-            const remarks = String(n.remarks || n.notes || 'Imported via project upload').trim();
+            const remarks = String(n.remarks || n.notes || '').trim();
+
+            // Skip summary/total rows if present
+            if ([client, site, ae, carpenter].some(v => v.toLowerCase() === 'total')) {
+                continue;
+            }
 
             const finalClient = client || site;
             const finalSite = site || client;
@@ -986,17 +1033,33 @@ const importProjectDetails = async (req, res) => {
                 continue;
             }
 
-            const parsedVal = typeof rawVal === 'number' ? rawVal : parseFloat(String(rawVal).replace(/[^0-9.-]/g, '')) || 0;
+            const parseMoney = (v) => (typeof v === 'number' ? v : parseFloat(String(v).replace(/[^0-9.-]/g, '')) || 0);
+            const parsedVal = parseMoney(rawVal);
             // Benchmark: Leo sir Rate is 9% of customer work order value
-            const parsedLeo = rawLeo !== null && rawLeo !== undefined && rawLeo !== ''
-                ? (typeof rawLeo === 'number' ? rawLeo : parseFloat(String(rawLeo).replace(/[^0-9.-]/g, '')) || (parsedVal * 0.09))
+            const parsedLeo = rawLeo !== null && rawLeo !== undefined && String(rawLeo).trim() !== ''
+                ? (parseMoney(rawLeo) || (parsedVal * 0.09))
                 : (parsedVal * 0.09);
             // Cookscape Rate is the agreed carpenter labour contract amount (defaults to 9% labour benchmark)
-            const parsedCS = rawCS !== null && rawCS !== undefined && rawCS !== ''
-                ? (typeof rawCS === 'number' ? rawCS : parseFloat(String(rawCS).replace(/[^0-9.-]/g, '')) || parsedLeo)
+            const parsedCS = rawCS !== null && rawCS !== undefined && String(rawCS).trim() !== ''
+                ? (parseMoney(rawCS) || parsedLeo)
                 : parsedLeo;
-            const parsedAdv = typeof rawAdv === 'number' ? rawAdv : parseFloat(String(rawAdv).replace(/[^0-9.-]/g, '')) || 0;
+            const parsedAdv = parseMoney(rawAdv);
             const balance = parsedCS - parsedAdv;
+
+            // Derive initial assignment progress & status from sheet status text
+            const lowerStatus = status.toLowerCase();
+            const pctMatch = status.match(/(\d+)\s*%/);
+            let derivedProgress = 0;
+            let assignStatus = 'IN_PROGRESS';
+            if (pctMatch) {
+                derivedProgress = Math.max(0, Math.min(100, parseInt(pctMatch[1], 10)));
+            } else if (lowerStatus.includes('completed')) {
+                derivedProgress = 100;
+            } else if (lowerStatus.includes('snag')) {
+                derivedProgress = 95;
+            }
+            if (derivedProgress >= 100) assignStatus = 'COMPLETED';
+            else if (lowerStatus.includes('hold')) assignStatus = 'ON_HOLD';
 
             try {
                 // 1. Create or update CarpenterRecord in Carpenter Hub
@@ -1023,9 +1086,9 @@ const importProjectDetails = async (req, res) => {
                         "assignedById", "assignedByName", "startDate", "targetDate", "scopeOfWork",
                         "progressPercentage", "status", "remarks", "carpenterRecordId", "createdAt", "updatedAt"
                     )
-                    VALUES ($1, $2, $3, $4, $5, '', $6, $7, NOW(), NULL, 'Imported Project', 0, 'IN_PROGRESS', $8, $9, NOW(), NOW())
+                    VALUES ($1, $2, $3, $4, $5, '', $6, $7, NOW(), NULL, 'Imported Project', $10, $11, $8, $9, NOW(), NOW())
                     RETURNING *
-                `, finalSite, finalClient, ae || '', location || finalSite, carpenter, req.user.id, req.user.name, remarks, hubRecord.id);
+                `, finalSite, finalClient, ae || '', location || finalSite, carpenter, req.user.id, req.user.name, remarks, hubRecord.id, derivedProgress, assignStatus);
 
                 // 3. Ensure Project table also records this project
                 try {

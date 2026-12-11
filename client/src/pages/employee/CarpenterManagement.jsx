@@ -1321,16 +1321,24 @@ const CarpenterManagement = () => {
         e.preventDefault();
         try {
             setIsSubmittingAdjustment(true);
+            const safeType = !canCrudCarpenterHub && adjustmentForm.type === 'PAYMENT' ? 'ADDITIONAL' : adjustmentForm.type;
             const payload = {
                 ...adjustmentForm,
+                type: safeType,
                 paymentMethod: canCrudCarpenterHub ? adjustmentForm.paymentMethod : null
             };
             await axios.post(`${baseUrl}/carpenter/adjustments`, payload, authHeaders);
-            toast.success(`${adjustmentForm.type === 'ADDITIONAL' ? 'Additional Work' : 'Rework'} entry saved`);
+            toast.success(
+                safeType === 'PAYMENT'
+                    ? 'Payment released & recorded'
+                    : safeType === 'ADDITIONAL'
+                    ? 'Additional Work request submitted'
+                    : 'Rework request submitted'
+            );
             setShowAdjustmentModal(false);
             setAdjustmentForm({
                 carpenterRecordId: '',
-                type: 'PAYMENT',
+                type: canCrudCarpenterHub ? 'PAYMENT' : 'ADDITIONAL',
                 employeeCount: '1',
                 reason: '',
                 amount: '',
@@ -1695,47 +1703,105 @@ const CarpenterManagement = () => {
                     return;
                 }
                 const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-                const rawJson = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+                const matrix = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
 
-                if (!rawJson || rawJson.length === 0) {
-                    setUploadErrorMsg('Uploaded sheet is empty. Please add rows with Client Name, Project Name, and Project Value.');
+                if (!matrix || matrix.length === 0) {
+                    setUploadErrorMsg('Uploaded sheet is empty. Please add rows matching the Carpenter sheet format.');
                     return;
                 }
 
                 const normalizeKey = (k) => String(k || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+                const knownHeaderTokens = new Set([
+                    'aename', 'ae', 'clientname', 'client', 'customer', 'customername',
+                    'sitename', 'site', 'projectname', 'project', 'carpentername', 'carpenter',
+                    'workordervalue', 'workorder', 'wovalue', 'projectvalue', 'leosirrate',
+                    'cookscaperate', 'advance', 'balance', 'remarks'
+                ]);
 
-                const parsed = rawJson.map((row, idx) => {
-                    const n = {};
-                    for (const [k, v] of Object.entries(row)) {
-                        n[normalizeKey(k)] = v;
+                let headerRowIdx = 0;
+                for (let r = 0; r < Math.min(10, matrix.length); r++) {
+                    const rowCells = Array.isArray(matrix[r]) ? matrix[r] : [];
+                    const matches = rowCells.filter(cell => knownHeaderTokens.has(normalizeKey(cell))).length;
+                    if (matches >= 2) {
+                        headerRowIdx = r;
+                        break;
                     }
-                    const client = String(n.clientname || n.client || n.customer || n.customername || '').trim();
-                    const site = String(n.sitename || n.site || n.projectname || n.project || '').trim();
-                    const rawVal = n.projectvalue ?? n.value ?? n.workordervalue ?? n.workorder ?? n.wovalue ?? n.amount ?? n.ordervalue ?? 0;
-                    const ae = String(n.aename || n.ae || n.manager || n.applicationengineer || n.engineer || '').trim();
-                    const carpenter = String(n.carpentername || n.carpenter || n.contractor || '').trim() || 'To Be Assigned';
-                    const location = String(n.siteaddress || n.address || n.location || '').trim();
-                    const status = String(n.status || n.projectstatus || 'On process-90%').trim();
-                    const remarks = String(n.remarks || n.notes || 'Imported via project upload').trim();
+                }
 
-                    const finalClient = client || site;
-                    const finalSite = site || client;
-                    const valNum = typeof rawVal === 'number' ? rawVal : parseFloat(String(rawVal).replace(/[^0-9.-]/g, '')) || 0;
+                const headerRow = Array.isArray(matrix[headerRowIdx]) ? matrix[headerRowIdx] : [];
+                const normalizedHeaders = headerRow.map(h => normalizeKey(h));
+                const hasExplicitStatusCol = normalizedHeaders.some(k => k === 'status' || k === 'projectstatus');
+                const balanceColIdx = normalizedHeaders.indexOf('balance');
+                const remarksColIdx = normalizedHeaders.indexOf('remarks');
 
-                    return {
-                        id: idx + 1,
-                        clientName: finalClient,
-                        siteName: finalSite,
-                        projectValue: valNum,
-                        leoSirRate: valNum * 0.09,
-                        aeName: ae || 'Balaji',
-                        carpenterName: carpenter,
-                        location: location || finalSite,
-                        status: status || 'On process-90%',
-                        remarks,
-                        isValid: Boolean(finalClient || finalSite)
-                    };
-                });
+                const rawJson = [];
+                for (let r = headerRowIdx + 1; r < matrix.length; r++) {
+                    const cells = Array.isArray(matrix[r]) ? matrix[r] : [];
+                    if (cells.every(c => String(c ?? '').trim() === '')) continue;
+                    const obj = {};
+                    for (let c = 0; c < Math.max(headerRow.length, cells.length); c++) {
+                        const key = normalizedHeaders[c];
+                        if (key) {
+                            obj[key] = cells[c];
+                        } else if (!hasExplicitStatusCol && ((balanceColIdx !== -1 && c === balanceColIdx + 1) || (remarksColIdx !== -1 && c === remarksColIdx - 1))) {
+                            obj.status = cells[c];
+                        }
+                    }
+                    rawJson.push(obj);
+                }
+
+                if (rawJson.length === 0) {
+                    setUploadErrorMsg('No project rows found below the header row.');
+                    return;
+                }
+
+                const parseMoney = (v) => (typeof v === 'number' ? v : parseFloat(String(v).replace(/[^0-9.-]/g, '')) || 0);
+
+                const parsed = rawJson
+                    .map((n, idx) => {
+                        const client = String(n.clientname || n.client || n.customer || n.customername || '').trim();
+                        const site = String(n.sitename || n.site || n.projectname || n.project || '').trim();
+                        const rawVal = n.workordervalue ?? n.workorder ?? n.wovalue ?? n.projectvalue ?? n.value ?? n.amount ?? n.ordervalue ?? 0;
+                        const ae = String(n.aename || n.ae || n.manager || n.applicationengineer || n.engineer || '').trim();
+                        const carpenter = String(n.carpentername || n.carpenter || n.contractor || '').trim() || 'To Be Assigned';
+                        const location = String(n.siteaddress || n.address || n.location || '').trim();
+                        const rawLeo = n.leosirrate ?? n.leosir ?? n.leorate ?? n.leo ?? null;
+                        const rawCS = n.cookscaperate ?? n.cookscape ?? n.csrate ?? n.labourrate ?? n.carpenterrate ?? null;
+                        const rawAdv = n.advance ?? n.advancepaid ?? n.advanceamount ?? 0;
+                        const status = String(n.status || n.projectstatus || 'On process-90%').trim();
+                        const remarks = String(n.remarks || n.notes || '').trim();
+
+                        if ([client, site, ae, carpenter].some(v => v.toLowerCase() === 'total')) return null;
+
+                        const finalClient = client || site;
+                        const finalSite = site || client;
+                        const valNum = parseMoney(rawVal);
+                        const leoNum = rawLeo !== null && rawLeo !== undefined && String(rawLeo).trim() !== ''
+                            ? (parseMoney(rawLeo) || (valNum * 0.09))
+                            : (valNum * 0.09);
+                        const csNum = rawCS !== null && rawCS !== undefined && String(rawCS).trim() !== ''
+                            ? (parseMoney(rawCS) || leoNum)
+                            : leoNum;
+                        const advNum = parseMoney(rawAdv);
+
+                        return {
+                            id: idx + 1,
+                            clientName: finalClient,
+                            siteName: finalSite,
+                            projectValue: valNum,
+                            leoSirRate: leoNum,
+                            cookscapeRate: csNum,
+                            advance: advNum,
+                            balance: csNum - advNum,
+                            aeName: ae || 'Balaji',
+                            carpenterName: carpenter,
+                            location: location || finalSite,
+                            status: status || 'On process-90%',
+                            remarks,
+                            isValid: Boolean(finalClient || finalSite)
+                        };
+                    })
+                    .filter(Boolean);
 
                 setPreviewRows(parsed);
             } catch (err) {
@@ -1801,48 +1867,30 @@ const CarpenterManagement = () => {
 
     const handleDownloadSampleTemplate = () => {
         try {
-            const sampleData = [
-                {
-                    'AE NAME': 'Sabarish',
-                    'Client Name': 'Abirami Ashok kumar',
-                    'Site Name': 'Villa, CMN luxury Garden, Noombal',
-                    'Carpenter Name': 'Allen',
-                    'Work Order value': 700000,
-                    'Leo sir Rate': 63000,
-                    'Cookscape Rate': 67000,
-                    'Advance': 83000,
-                    'Status': 'Snag work',
-                    'Remarks': 'Snag work in progress'
-                },
-                {
-                    'AE NAME': 'Prem',
-                    'Client Name': 'Rajendra Govindha Swamy',
-                    'Site Name': 'Mugalivakkam',
-                    'Carpenter Name': 'Santhosh',
-                    'Work Order value': 575000,
-                    'Leo sir Rate': 51750,
-                    'Cookscape Rate': 52800,
-                    'Advance': 43800,
-                    'Status': 'On process-90%',
-                    'Remarks': 'Interior woodwork 90% completed'
-                }
+            const sheetRows = [
+                ['', '', '', '', 'On Going Site', '', '', '', '', '', '', ''],
+                ['', 'AE NAME', 'Client Name', 'Site Name', 'Carpenter Name', 'Work Order value', 'Leo sir Rate', 'Cookscape Rate', 'Advance', 'Balance', '', 'Remarks'],
+                [1, 'Sabarish', 'Abirami Ashok kumar', 'Villa, CMN luxury Garden, Noombal', 'Allen', 700000, 63000, 67000, 83000, -16000, 'Snag work', 'Buncker Cart work=13k'],
+                [2, 'Prem', 'Rajendra Govindha Swamy', 'Mugalivakkam', 'Santhosh', 575000, 51750, 52800, 43800, 9000, 'On process-90%', '']
             ];
 
-            const worksheet = XLSX.utils.json_to_sheet(sampleData);
+            const worksheet = XLSX.utils.aoa_to_sheet(sheetRows);
             worksheet['!cols'] = [
+                { wch: 6 },
                 { wch: 16 },
-                { wch: 28 },
-                { wch: 36 },
-                { wch: 20 },
+                { wch: 24 },
+                { wch: 30 },
+                { wch: 22 },
                 { wch: 18 },
                 { wch: 16 },
                 { wch: 16 },
-                { wch: 14 },
+                { wch: 15 },
                 { wch: 18 },
-                { wch: 32 }
+                { wch: 16 },
+                { wch: 24 }
             ];
             const workbook = XLSX.utils.book_new();
-            XLSX.utils.book_append_sheet(workbook, worksheet, 'Projects');
+            XLSX.utils.book_append_sheet(workbook, worksheet, 'Sheet1');
             XLSX.writeFile(workbook, 'Carpenter_Project_Import_Template.xlsx');
             toast.success('Sample project template downloaded!');
         } catch (err) {
@@ -2629,10 +2677,42 @@ const CarpenterManagement = () => {
                                                             {log.laboursCount > 0 ? ` • ${log.laboursCount} Labour${log.laboursCount > 1 ? 's' : ''}` : ''}
                                                         </span>
                                                     </div>
-                                                    <span className="text-xs font-black text-amber-900 group-hover:underline flex items-center gap-0.5">
-                                                        <span>View Site</span>
-                                                        <ArrowUpRight size={13} />
-                                                    </span>
+                                                    <div className="flex items-center gap-2">
+                                                        {canCrudCarpenterHub && (() => {
+                                                            const matchedHub = (carpenterRecords || []).find(
+                                                                (r) => (log.carpenterRecordId && r.id === log.carpenterRecordId) ||
+                                                                    ((r.clientName || '').toLowerCase() === (log.clientName || '').toLowerCase() &&
+                                                                     (r.carpenterName || '').toLowerCase() === (activeCarpenter || '').toLowerCase())
+                                                            );
+                                                            if (!matchedHub) return null;
+                                                            return (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        handleDismissAlert(log.id);
+                                                                        setAdjustmentForm({
+                                                                            carpenterRecordId: String(matchedHub.id),
+                                                                            type: 'PAYMENT',
+                                                                            employeeCount: '1',
+                                                                            reason: `${log.progressPercentage || 0}% work progress reviewed`,
+                                                                            amount: '',
+                                                                            paymentMethod: 'UPI / GPay'
+                                                                        });
+                                                                        setShowAdjustmentModal(true);
+                                                                    }}
+                                                                    className="px-2 py-0.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-black uppercase shadow-2xs"
+                                                                    title="Review & release payment for this progress update"
+                                                                >
+                                                                    Release Pay
+                                                                </button>
+                                                            );
+                                                        })()}
+                                                        <span className="text-xs font-black text-amber-900 group-hover:underline flex items-center gap-0.5">
+                                                            <span>View Site</span>
+                                                            <ArrowUpRight size={13} />
+                                                        </span>
+                                                    </div>
                                                 </div>
                                             </div>
                                         );
@@ -3314,7 +3394,7 @@ const CarpenterManagement = () => {
                                 className="inline-flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black uppercase shadow-xs"
                             >
                                 <Plus size={15} />
-                                <span>Direct Pay Carpenter</span>
+                                <span>Release Payment</span>
                             </button>
                         </div>
                     </div>
@@ -3695,12 +3775,12 @@ const CarpenterManagement = () => {
             {/* ========================================================= */}
             <AnimatePresence>
                 {showAssignModal && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
+                    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6 bg-slate-900/60 backdrop-blur-sm">
                         <motion.div
                             initial={{ opacity: 0, scale: 0.95 }}
                             animate={{ opacity: 1, scale: 1 }}
                             exit={{ opacity: 0, scale: 0.95 }}
-                            className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-100 w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden"
+                            className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-100 w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden"
                         >
                             <div className="px-4 py-3.5 sm:px-6 sm:py-5 border-b border-slate-100 flex items-center justify-between bg-amber-50/40 shrink-0">
                                 <div className="flex items-center gap-2.5">
@@ -3900,12 +3980,12 @@ const CarpenterManagement = () => {
             {/* ========================================================= */}
             <AnimatePresence>
                 {showDailyLogModal && targetAssignmentForLog && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
+                    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
                         <motion.div
                             initial={{ opacity: 0, scale: 0.95 }}
                             animate={{ opacity: 1, scale: 1 }}
                             exit={{ opacity: 0, scale: 0.95 }}
-                            className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-lg overflow-hidden my-8"
+                            className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-2xl overflow-hidden my-8"
                         >
                             <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-amber-50 to-orange-50">
                                 <div>
@@ -4212,12 +4292,12 @@ const CarpenterManagement = () => {
             {/* ========================================================= */}
             <AnimatePresence>
                 {showDetailsModal && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
+                    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
                         <motion.div
                             initial={{ opacity: 0, scale: 0.95 }}
                             animate={{ opacity: 1, scale: 1 }}
                             exit={{ opacity: 0, scale: 0.95 }}
-                            className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-3xl overflow-hidden my-8 max-h-[90vh] flex flex-col"
+                            className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-4xl overflow-hidden my-8 max-h-[90vh] flex flex-col"
                         >
                             <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-amber-500 to-amber-600 text-white flex-shrink-0">
                                 <div>
@@ -4584,7 +4664,34 @@ const CarpenterManagement = () => {
                                 )}
                             </div>
 
-                            <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-end bg-slate-50 flex-shrink-0">
+                            <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-between gap-2 bg-slate-50 flex-shrink-0">
+                                {canCrudCarpenterHub && activeAssignmentDetails ? (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            const linkedHub = findLinkedHubRecord(activeAssignmentDetails);
+                                            if (linkedHub) {
+                                                setShowDetailsModal(false);
+                                                setAdjustmentForm({
+                                                    carpenterRecordId: String(linkedHub.id),
+                                                    type: 'PAYMENT',
+                                                    employeeCount: '1',
+                                                    reason: `${activeAssignmentDetails.progressPercentage || 0}% work progress reviewed`,
+                                                    amount: '',
+                                                    paymentMethod: 'UPI / GPay'
+                                                });
+                                                setShowAdjustmentModal(true);
+                                            } else {
+                                                setShowDetailsModal(false);
+                                                handleOpenRecordAdvance(activeAssignmentDetails, activeAssignmentDetails.carpenterName);
+                                            }
+                                        }}
+                                        className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black uppercase shadow-sm transition-colors"
+                                    >
+                                        <Wallet size={14} />
+                                        <span>Release Payment ({activeAssignmentDetails.progressPercentage || 0}% Done)</span>
+                                    </button>
+                                ) : <div />}
                                 <button
                                     type="button"
                                     onClick={() => setShowDetailsModal(false)}
@@ -4603,12 +4710,12 @@ const CarpenterManagement = () => {
             {/* ========================================================= */}
             <AnimatePresence>
                 {showChangeCarpenterModal && activeAssignmentDetails && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
+                    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
                         <motion.div
                             initial={{ opacity: 0, scale: 0.95 }}
                             animate={{ opacity: 1, scale: 1 }}
                             exit={{ opacity: 0, scale: 0.95 }}
-                            className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-md overflow-hidden my-8"
+                            className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-lg overflow-hidden my-8"
                         >
                             <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between bg-amber-50/50">
                                 <div className="flex items-center gap-2.5">
@@ -4758,19 +4865,26 @@ const CarpenterManagement = () => {
                         </div>
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border-2 border-slate-200 shadow-xs">
                             <div>
-                                <h2 className="text-base sm:text-lg font-black text-slate-900">Payments & Requests</h2>
-                                <p className="text-xs text-slate-500 font-medium">Request Payment, Additional Payment, or Rework Payment. Status updates automatically when COO/Admin approves.</p>
+                                <h2 className="text-base sm:text-lg font-black text-slate-900">Additional Work, Rework &amp; Payment History</h2>
+                                <p className="text-xs text-slate-500 font-medium">
+                                    Log work progress % in Assign Site — COO/Admin reviews and releases regular work payments. Request only Additional Work or Rework below.
+                                </p>
                             </div>
                             <button
                                 type="button"
                                 onClick={() => {
-                                    setAdjustmentForm({ ...adjustmentForm, type: adjustmentTypeFilter !== 'ALL' ? adjustmentTypeFilter : 'PAYMENT' });
+                                    setAdjustmentForm({
+                                        ...adjustmentForm,
+                                        type: adjustmentTypeFilter === 'REWORK' ? 'REWORK' : 'ADDITIONAL',
+                                        reason: '',
+                                        amount: ''
+                                    });
                                     setShowAdjustmentModal(true);
                                 }}
                                 className="inline-flex items-center gap-2 px-4 py-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs sm:text-sm font-black shadow-sm transition-all shrink-0"
                             >
                                 <Plus size={16} />
-                                <span>New Payment Request</span>
+                                <span>Request Additional / Rework</span>
                             </button>
                         </div>
 
@@ -4779,9 +4893,9 @@ const CarpenterManagement = () => {
                             <div className="flex flex-wrap items-center gap-2">
                                 {[
                                     { id: 'ALL', label: 'All' },
-                                    { id: 'PAYMENT', label: 'Payment' },
-                                    { id: 'ADDITIONAL', label: 'Additional Payment' },
-                                    { id: 'REWORK', label: 'Rework Payment' }
+                                    { id: 'ADDITIONAL', label: 'Additional Work' },
+                                    { id: 'REWORK', label: 'Rework' },
+                                    { id: 'PAYMENT', label: 'Released Payments' }
                                 ].map((tag) => (
                                     <button
                                         key={tag.id}
@@ -4951,17 +5065,23 @@ const CarpenterManagement = () => {
                 )}
 
                 {showAdjustmentModal && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
+                    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6 bg-slate-900/60 backdrop-blur-sm">
                         <motion.div
                             initial={{ opacity: 0, scale: 0.95 }}
                             animate={{ opacity: 1, scale: 1 }}
                             exit={{ opacity: 0, scale: 0.95 }}
-                            className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-100 w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden"
+                            className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-100 w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden"
                         >
                             <div className="px-4 py-3.5 sm:px-6 sm:py-5 border-b border-slate-100 flex items-center justify-between bg-amber-50/60 shrink-0">
                                 <div>
-                                    <h3 className="font-black text-slate-900 text-sm sm:text-base">New Payment Request</h3>
-                                    <p className="text-xs text-slate-500">Select Payment, Additional Payment, or Rework Payment</p>
+                                    <h3 className="font-black text-slate-900 text-sm sm:text-base">
+                                        {canCrudCarpenterHub ? 'Release Payment / Adjustment' : 'Request Additional Work / Rework'}
+                                    </h3>
+                                    <p className="text-xs text-slate-500">
+                                        {canCrudCarpenterHub
+                                            ? 'Release payment for reviewed work progress, or record Additional / Rework adjustment'
+                                            : 'Regular uploaded work is paid directly by COO/Admin after reviewing progress %. Request only Additional Work or Rework.'}
+                                    </p>
                                 </div>
                                 <button
                                     type="button"
@@ -4973,12 +5093,14 @@ const CarpenterManagement = () => {
                             </div>
                             <form onSubmit={handleAdjustmentSubmit} className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1">
                                 <div>
-                                    <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-2">Payment Type *</label>
+                                    <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-2">
+                                        {canCrudCarpenterHub ? 'Payment / Adjustment Type *' : 'Request Type *'}
+                                    </label>
                                     <div className="flex flex-wrap gap-2">
                                         {[
-                                            { id: 'PAYMENT', label: 'Payment', activeClass: 'bg-blue-600 text-white border-blue-600' },
-                                            { id: 'ADDITIONAL', label: 'Additional Payment', activeClass: 'bg-emerald-600 text-white border-emerald-600' },
-                                            { id: 'REWORK', label: 'Rework Payment', activeClass: 'bg-rose-600 text-white border-rose-600' }
+                                            ...(canCrudCarpenterHub ? [{ id: 'PAYMENT', label: 'Release Payment', activeClass: 'bg-blue-600 text-white border-blue-600' }] : []),
+                                            { id: 'ADDITIONAL', label: 'Additional Work', activeClass: 'bg-emerald-600 text-white border-emerald-600' },
+                                            { id: 'REWORK', label: 'Rework', activeClass: 'bg-rose-600 text-white border-rose-600' }
                                         ].map((tag) => (
                                             <button
                                                 key={tag.id}
@@ -5097,12 +5219,12 @@ const CarpenterManagement = () => {
                 )}
 
                 {approvingAdjustment && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
+                    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
                         <motion.div
                             initial={{ opacity: 0, scale: 0.95 }}
                             animate={{ opacity: 1, scale: 1 }}
                             exit={{ opacity: 0, scale: 0.95 }}
-                            className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-100 w-full max-w-md overflow-hidden"
+                            className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-100 w-full max-w-lg overflow-hidden"
                         >
                             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-emerald-50/70">
                                 <div>
@@ -5159,7 +5281,7 @@ const CarpenterManagement = () => {
                 )}
 
                 {showProjectSpendModal && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
+                    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6 bg-slate-900/60 backdrop-blur-sm">
                         <motion.div
                             initial={{ opacity: 0, scale: 0.95 }}
                             animate={{ opacity: 1, scale: 1 }}
@@ -5325,20 +5447,20 @@ const CarpenterManagement = () => {
                 )}
 
                 {showHubModal && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
+                    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
                         <motion.div
                             initial={{ opacity: 0, scale: 0.95 }}
                             animate={{ opacity: 1, scale: 1 }}
                             exit={{ opacity: 0, scale: 0.95 }}
-                            className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-100 w-full max-w-xl max-h-[92vh] flex flex-col overflow-hidden"
+                            className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-100 w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden"
                         >
-                            <div className="px-4 py-3.5 sm:px-6 sm:py-5 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-amber-500 to-orange-500 text-white shrink-0">
-                                <div className="flex items-center gap-2.5">
-                                    <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center">
-                                        <Wallet size={18} />
+                            <div className="px-5 py-4 sm:px-7 sm:py-5 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-amber-500 to-orange-500 text-white shrink-0">
+                                <div className="flex items-center gap-3">
+                                    <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center">
+                                        <Wallet size={20} />
                                     </div>
                                     <div>
-                                        <h3 className="font-black text-sm sm:text-base">
+                                        <h3 className="font-black text-base sm:text-lg">
                                             {editingHubRecord ? 'Edit Carpenter Record' : 'Add Carpenter Hub Record'}
                                         </h3>
                                         <p className="text-xs text-amber-100">Work order, rates & advances ledger</p>
@@ -5349,12 +5471,12 @@ const CarpenterManagement = () => {
                                     onClick={() => setShowHubModal(false)}
                                     className="p-2 text-white/80 hover:text-white rounded-xl hover:bg-white/10 transition-colors"
                                 >
-                                    <X size={18} />
+                                    <X size={20} />
                                 </button>
                             </div>
 
-                            <form onSubmit={handleHubSubmit} className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1">
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <form onSubmit={handleHubSubmit} className="p-5 sm:p-7 space-y-5 overflow-y-auto flex-1">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                     <div>
                                         <div className="flex items-center justify-between mb-1">
                                             <label className="text-xs font-black uppercase tracking-wider text-slate-900">
@@ -5411,32 +5533,32 @@ const CarpenterManagement = () => {
                                     </div>
                                 </div>
 
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                     <div>
-                                        <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">Client Name</label>
+                                        <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1.5">Client Name</label>
                                         <input
                                             type="text"
                                             value={hubFormData.clientName}
                                             onChange={(e) => setHubFormData({ ...hubFormData, clientName: e.target.value })}
                                             placeholder="e.g. Mr. Senthil"
-                                            className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-black focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
+                                            className="w-full px-4 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-black focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
                                         />
                                     </div>
                                     <div>
-                                        <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">Site Name / Location</label>
+                                        <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1.5">Site Name / Location</label>
                                         <input
                                             type="text"
                                             value={hubFormData.siteName}
                                             onChange={(e) => setHubFormData({ ...hubFormData, siteName: e.target.value })}
                                             placeholder="e.g. Perungudi Site 3"
-                                            className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-black focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
+                                            className="w-full px-4 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-black focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
                                         />
                                     </div>
                                 </div>
 
-                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                     <div>
-                                        <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
+                                        <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1.5">
                                             Work Order (₹) *
                                         </label>
                                         <input
@@ -5528,7 +5650,7 @@ const CarpenterManagement = () => {
                                 </div>
 
                                 {/* Live Calculations Box */}
-                                <div className="p-3.5 bg-amber-50/90 rounded-xl border-2 border-amber-300 flex items-center justify-between text-xs font-mono">
+                                <div className="p-4 bg-amber-50/90 rounded-xl border-2 border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs font-mono">
                                     <div>
                                         <span className="text-[10px] text-slate-700 uppercase font-sans font-black block">
                                             Calculated Balance (Cookscape Rate + Additional − Rework − Advance)
@@ -5599,12 +5721,12 @@ const CarpenterManagement = () => {
             {/* ========================================================= */}
             <AnimatePresence>
                 {showUploadProjectModal && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
+                    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
                         <motion.div
                             initial={{ opacity: 0, scale: 0.95 }}
                             animate={{ opacity: 1, scale: 1 }}
                             exit={{ opacity: 0, scale: 0.95 }}
-                            className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-3xl overflow-hidden my-8"
+                            className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-5xl overflow-hidden my-8"
                         >
                             {/* Modal Header */}
                             <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 text-white">
@@ -5644,13 +5766,18 @@ const CarpenterManagement = () => {
                                     <div className="flex items-start gap-2.5">
                                         <Sparkles size={18} className="text-emerald-700 flex-shrink-0 mt-0.5" />
                                         <div className="text-xs text-emerald-900 leading-relaxed">
-                                            <span className="font-bold">Supported Columns: </span>
+                                            <span className="font-bold">Supported Sheet Format: </span>
+                                            <code className="bg-emerald-100 px-1 py-0.5 rounded text-[11px] font-mono">AE NAME</code>,{' '}
                                             <code className="bg-emerald-100 px-1 py-0.5 rounded text-[11px] font-mono">Client Name</code>,{' '}
-                                            <code className="bg-emerald-100 px-1 py-0.5 rounded text-[11px] font-mono">Project Name</code>,{' '}
-                                            <code className="bg-emerald-100 px-1 py-0.5 rounded text-[11px] font-mono">Project Value / Work Order Value</code>,{' '}
-                                            <code className="bg-emerald-100 px-1 py-0.5 rounded text-[11px] font-mono">AE Name</code>,{' '}
-                                            <code className="bg-emerald-100 px-1 py-0.5 rounded text-[11px] font-mono">Site Address</code>,{' '}
-                                            <code className="bg-emerald-100 px-1 py-0.5 rounded text-[11px] font-mono">Status</code>.
+                                            <code className="bg-emerald-100 px-1 py-0.5 rounded text-[11px] font-mono">Site Name</code>,{' '}
+                                            <code className="bg-emerald-100 px-1 py-0.5 rounded text-[11px] font-mono">Carpenter Name</code>,{' '}
+                                            <code className="bg-emerald-100 px-1 py-0.5 rounded text-[11px] font-mono">Work Order value</code>,{' '}
+                                            <code className="bg-emerald-100 px-1 py-0.5 rounded text-[11px] font-mono">Leo sir Rate</code>,{' '}
+                                            <code className="bg-emerald-100 px-1 py-0.5 rounded text-[11px] font-mono">Cookscape Rate</code>,{' '}
+                                            <code className="bg-emerald-100 px-1 py-0.5 rounded text-[11px] font-mono">Advance</code>,{' '}
+                                            <code className="bg-emerald-100 px-1 py-0.5 rounded text-[11px] font-mono">Balance</code>,{' '}
+                                            <code className="bg-emerald-100 px-1 py-0.5 rounded text-[11px] font-mono">Status</code>,{' '}
+                                            <code className="bg-emerald-100 px-1 py-0.5 rounded text-[11px] font-mono">Remarks</code> (supports Row 1 banner &amp; Row 2 headers).
                                         </div>
                                     </div>
                                     <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
@@ -5780,41 +5907,53 @@ const CarpenterManagement = () => {
                                             <div className="max-h-60 overflow-y-auto">
                                                 <table className="w-full text-left border-collapse text-xs">
                                                     <thead>
-                                                        <tr className="bg-slate-100/70 text-[10px] uppercase font-black text-slate-500 border-b border-slate-200">
-                                                            <th className="py-2 px-3">#</th>
-                                                            <th className="py-2 px-3">Client / Site Name</th>
-                                                            <th className="py-2 px-3 text-right">Project Value</th>
-                                                            <th className="py-2 px-3 text-right">Leo 9%</th>
-                                                            <th className="py-2 px-3">AE Name</th>
-                                                            <th className="py-2 px-3">Carpenter</th>
-                                                            <th className="py-2 px-3">Location</th>
-                                                            <th className="py-2 px-3">Status</th>
+                                                        <tr className="bg-slate-100/70 text-[10px] uppercase font-black text-slate-600 border-b border-slate-200">
+                                                            <th className="py-2 px-2.5">#</th>
+                                                            <th className="py-2 px-2.5">AE</th>
+                                                            <th className="py-2 px-2.5">Client / Site Name</th>
+                                                            <th className="py-2 px-2.5">Carpenter</th>
+                                                            <th className="py-2 px-2.5 text-right">WO Value</th>
+                                                            <th className="py-2 px-2.5 text-right">Leo Rate</th>
+                                                            <th className="py-2 px-2.5 text-right">CS Rate</th>
+                                                            <th className="py-2 px-2.5 text-right">Advance</th>
+                                                            <th className="py-2 px-2.5 text-right">Balance</th>
+                                                            <th className="py-2 px-2.5">Status</th>
+                                                            <th className="py-2 px-2.5">Remarks</th>
                                                         </tr>
                                                     </thead>
                                                     <tbody className="divide-y divide-slate-100">
                                                         {previewRows.slice(0, 10).map((r) => (
                                                             <tr key={r.id} className="hover:bg-slate-50/80 transition-colors">
-                                                                <td className="py-2 px-3 text-slate-400 font-mono text-[11px]">{r.id}</td>
-                                                                <td className="py-2 px-3 font-bold text-slate-800">
+                                                                <td className="py-2 px-2.5 text-slate-400 font-mono text-[11px]">{r.id}</td>
+                                                                <td className="py-2 px-2.5 text-slate-700 font-bold">{r.aeName}</td>
+                                                                <td className="py-2 px-2.5 font-bold text-slate-800">
                                                                     <div>{r.clientName}</div>
                                                                     {r.siteName && r.siteName !== r.clientName && (
                                                                         <div className="text-[10px] font-normal text-slate-400">{r.siteName}</div>
                                                                     )}
                                                                 </td>
-                                                                <td className="py-2 px-3 text-right font-mono font-bold text-slate-800">
+                                                                <td className="py-2 px-2.5 text-slate-700 font-medium">{r.carpenterName}</td>
+                                                                <td className="py-2 px-2.5 text-right font-mono font-bold text-slate-800 whitespace-nowrap">
                                                                     {formatCurrency(r.projectValue)}
                                                                 </td>
-                                                                <td className="py-2 px-3 text-right font-mono font-bold text-teal-700">
+                                                                <td className="py-2 px-2.5 text-right font-mono font-bold text-rose-700 whitespace-nowrap">
                                                                     {formatCurrency(r.leoSirRate)}
                                                                 </td>
-                                                                <td className="py-2 px-3 text-slate-600">{r.aeName}</td>
-                                                                <td className="py-2 px-3 text-slate-600">{r.carpenterName}</td>
-                                                                <td className="py-2 px-3 text-slate-400 max-w-[120px] truncate">{r.location}</td>
-                                                                <td className="py-2 px-3">
-                                                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                                                <td className="py-2 px-2.5 text-right font-mono font-bold text-teal-700 whitespace-nowrap">
+                                                                    {formatCurrency(r.cookscapeRate)}
+                                                                </td>
+                                                                <td className="py-2 px-2.5 text-right font-mono font-bold text-blue-700 whitespace-nowrap">
+                                                                    {formatCurrency(r.advance)}
+                                                                </td>
+                                                                <td className={`py-2 px-2.5 text-right font-mono font-bold whitespace-nowrap ${(r.balance || 0) < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                                                                    {formatCurrency(r.balance)}
+                                                                </td>
+                                                                <td className="py-2 px-2.5">
+                                                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">
                                                                         {r.status}
                                                                     </span>
                                                                 </td>
+                                                                <td className="py-2 px-2.5 text-slate-500 max-w-[120px] truncate">{r.remarks || '—'}</td>
                                                             </tr>
                                                         ))}
                                                     </tbody>
@@ -5882,12 +6021,12 @@ const CarpenterManagement = () => {
             {/* ========================================================= */}
             <AnimatePresence>
                 {showRecordAdvanceModal && (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
+                    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
                         <motion.div
                             initial={{ opacity: 0, scale: 0.95 }}
                             animate={{ opacity: 1, scale: 1 }}
                             exit={{ opacity: 0, scale: 0.95 }}
-                            className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-md overflow-hidden my-8"
+                            className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-lg overflow-hidden my-8"
                         >
                             <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between bg-amber-50/40">
                                 <div className="flex items-center gap-2.5">
@@ -6081,7 +6220,7 @@ const CarpenterManagement = () => {
                 {activeLightboxImg && (
                     <div
                         onClick={() => setActiveLightboxImg(null)}
-                        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-md cursor-pointer"
+                        className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/90 backdrop-blur-md cursor-pointer"
                     >
                         <div className="relative max-w-4xl max-h-[90vh] overflow-hidden rounded-2xl shadow-2xl">
                             <img src={activeLightboxImg} alt="Enlarged site work" className="w-full h-full object-contain" />
