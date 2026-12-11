@@ -699,17 +699,18 @@ const CarpenterManagement = () => {
 
             setShowDailyLogModal(false);
             setEditingDailyLog(null);
-            fetchSiteAssignments();
+            const refreshTasks = [fetchSiteAssignments()];
             if (canAccessAdditionalRework) {
-                dispatch(getCarpenterRecords());
-                fetchAdjustments();
+                refreshTasks.push(dispatch(getCarpenterRecords()).unwrap().catch(() => {}));
+                refreshTasks.push(fetchAdjustments());
             }
             if (canViewAlerts) {
-                fetchRecentWorkLogs();
+                refreshTasks.push(fetchRecentWorkLogs());
             }
+            await Promise.allSettled(refreshTasks);
 
             const targetId = targetAssignmentForLog?.id || activeAssignmentDetails?.id;
-            if (targetId) {
+            if (targetId && showDetailsModal) {
                 openDetailsModal(targetId);
             }
         } catch (error) {
@@ -3980,14 +3981,14 @@ const CarpenterManagement = () => {
             {/* ========================================================= */}
             <AnimatePresence>
                 {showDailyLogModal && targetAssignmentForLog && (
-                    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
+                    <div className="fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
                         <motion.div
                             initial={{ opacity: 0, scale: 0.95 }}
                             animate={{ opacity: 1, scale: 1 }}
                             exit={{ opacity: 0, scale: 0.95 }}
-                            className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-2xl overflow-hidden my-8"
+                            className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-100 w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden"
                         >
-                            <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-amber-50 to-orange-50">
+                            <div className="px-5 py-3.5 sm:px-6 sm:py-4 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-amber-50 to-orange-50 shrink-0">
                                 <div>
                                     <div className="flex items-center gap-2">
                                         <h3 className="font-black text-slate-800 text-base">
@@ -4013,7 +4014,7 @@ const CarpenterManagement = () => {
                                 </button>
                             </div>
 
-                            <form onSubmit={handleDailyLogSubmit} className="p-6 space-y-4">
+                            <form onSubmit={handleDailyLogSubmit} className="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1">
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                                     <div>
                                         <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">

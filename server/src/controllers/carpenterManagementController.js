@@ -572,8 +572,10 @@ const addDailyWorkLog = async (req, res) => {
         }
 
         const currentProg = existing[0].progressPercentage || 0;
+        const isCompletedFlag = markCompleted === true || markCompleted === 'true';
         let requestedProg = parseInt(progressPercentage, 10);
         if (isNaN(requestedProg)) requestedProg = currentProg;
+        if (isCompletedFlag) requestedProg = 100;
         // Progress should be added, not reversed below current progress
         if (requestedProg < currentProg) {
             requestedProg = currentProg;
@@ -617,21 +619,35 @@ const addDailyWorkLog = async (req, res) => {
         `, parsedProg, newStatus, completedDate, assignmentId);
 
         // Auto-sync progress status and work remarks to linked Carpenter Hub record!
-        const hubRecordId = existing[0].carpenterRecordId;
-        if (hubRecordId) {
-            let hubStatus = 'On process-90%';
-            if (isCompleted || parsedProg >= 100) {
-                hubStatus = 'Completed';
-            } else if (parsedProg >= 80) {
-                hubStatus = 'On process-90%';
-            } else if (parsedProg >= 40) {
-                hubStatus = 'On process-50%';
-            } else if (parsedProg > 0) {
-                hubStatus = 'Pending';
+        let hubRecordId = existing[0].carpenterRecordId;
+        if (!hubRecordId) {
+            const matchedRec = await prisma.carpenterRecord.findFirst({
+                where: {
+                    clientName: { equals: (existing[0].clientName || '').trim(), mode: 'insensitive' },
+                    carpenterName: { equals: (existing[0].carpenterName || '').trim(), mode: 'insensitive' }
+                }
+            });
+            if (matchedRec) {
+                hubRecordId = matchedRec.id;
+                await prisma.$queryRawUnsafe(
+                    `UPDATE "CarpenterSiteAssignment" SET "carpenterRecordId" = $1 WHERE id = $2`,
+                    hubRecordId,
+                    assignmentId
+                );
             }
-
+        }
+        if (hubRecordId) {
             try {
                 const existingHub = await prisma.carpenterRecord.findUnique({ where: { id: parseInt(hubRecordId, 10) } });
+                const currentHubLower = (existingHub?.status || '').toLowerCase();
+                let hubStatus = `On process-${parsedProg}%`;
+                if (isCompleted || parsedProg >= 100) {
+                    hubStatus = 'Completed';
+                } else if (currentHubLower.includes('snag')) {
+                    hubStatus = 'Snag work';
+                } else if (parsedProg === 0) {
+                    hubStatus = existingHub?.status || 'Pending';
+                }
                 const paymentEntries = (existingHub?.remarks || '')
                     .split('|')
                     .map(s => s.trim())
@@ -739,7 +755,10 @@ const updateDailyWorkLog = async (req, res) => {
         const parsedDate = logDate ? new Date(logDate) : curLog.logDate;
         const finalRemarks = remarks !== undefined ? remarks.trim() : (blockersOrIssues !== undefined ? blockersOrIssues.trim() : (curLog.remarks || curLog.blockersOrIssues || ''));
         const finalWorkDone = (workDoneText !== undefined && workDoneText.trim()) ? workDoneText.trim() : (finalRemarks || curLog.workDoneText || 'Progress update');
-        const parsedProg = progressPercentage !== undefined
+        const isCompletedFlag = markCompleted === true || markCompleted === 'true';
+        const parsedProg = isCompletedFlag
+            ? 100
+            : progressPercentage !== undefined
             ? Math.min(100, Math.max(0, parseInt(progressPercentage, 10) || 0))
             : curLog.progressPercentage;
         const numCarpenters = carpentersCount !== undefined ? Math.max(1, parseInt(carpentersCount, 10) || 1) : (curLog.carpentersCount || 1);
@@ -780,15 +799,17 @@ const updateDailyWorkLog = async (req, res) => {
             RETURNING *
         `, parsedDate, finalWorkDone, parsedProg, numCarpenters, numLabours, numHours, finalRemarks, finalRemarks, finalCarpenterNames, JSON.stringify(updatedPhotos), logId);
 
-        // Recalculate highest or most recent progress on assignment
-        const latestLogs = await prisma.$queryRawUnsafe(`
-            SELECT "progressPercentage" FROM "CarpenterDailyWorkLog"
+        // Recalculate highest progress across all logs on assignment (handles out-of-order log dates)
+        const maxLogRows = await prisma.$queryRawUnsafe(`
+            SELECT COALESCE(MAX("progressPercentage"), 0)::int AS "maxProg"
+            FROM "CarpenterDailyWorkLog"
             WHERE "assignmentId" = $1
-            ORDER BY "logDate" DESC, id DESC
-            LIMIT 1
         `, assignmentId);
-        const newOverallProg = latestLogs && latestLogs.length > 0 ? latestLogs[0].progressPercentage : parsedProg;
-        const isCompleted = markCompleted === true || markCompleted === 'true' || newOverallProg >= 100;
+        const newOverallProg = Math.max(
+            maxLogRows && maxLogRows.length > 0 ? Number(maxLogRows[0].maxProg) || 0 : 0,
+            parsedProg
+        );
+        const isCompleted = isCompletedFlag || newOverallProg >= 100;
         const newStatus = isCompleted ? 'COMPLETED' : 'IN_PROGRESS';
 
         await prisma.$queryRawUnsafe(`
@@ -799,18 +820,34 @@ const updateDailyWorkLog = async (req, res) => {
             WHERE id = $3
         `, newOverallProg, newStatus, assignmentId);
 
-        // Auto-sync with Carpenter Hub record if linked
-        const assignRow = await prisma.$queryRawUnsafe(`SELECT "carpenterRecordId" FROM "CarpenterSiteAssignment" WHERE id = $1`, assignmentId);
-        if (assignRow && assignRow[0]?.carpenterRecordId) {
-            const hubRecordId = assignRow[0].carpenterRecordId;
-            let hubStatus = 'On process-90%';
-            if (isCompleted || newOverallProg >= 100) hubStatus = 'Completed';
-            else if (newOverallProg >= 80) hubStatus = 'On process-90%';
-            else if (newOverallProg >= 40) hubStatus = 'On process-50%';
-            else if (newOverallProg > 0) hubStatus = 'Pending';
-
+        // Auto-sync with Carpenter Hub record (direct link or matched by client + carpenter)
+        const assignRow = await prisma.$queryRawUnsafe(`SELECT "carpenterRecordId", "clientName", "carpenterName" FROM "CarpenterSiteAssignment" WHERE id = $1`, assignmentId);
+        let hubRecordId = assignRow?.[0]?.carpenterRecordId;
+        if (!hubRecordId && assignRow?.[0]) {
+            const matchedRec = await prisma.carpenterRecord.findFirst({
+                where: {
+                    clientName: { equals: (assignRow[0].clientName || '').trim(), mode: 'insensitive' },
+                    carpenterName: { equals: (assignRow[0].carpenterName || '').trim(), mode: 'insensitive' }
+                }
+            });
+            if (matchedRec) {
+                hubRecordId = matchedRec.id;
+                await prisma.$queryRawUnsafe(
+                    `UPDATE "CarpenterSiteAssignment" SET "carpenterRecordId" = $1 WHERE id = $2`,
+                    hubRecordId,
+                    assignmentId
+                );
+            }
+        }
+        if (hubRecordId) {
             try {
                 const existingHub = await prisma.carpenterRecord.findUnique({ where: { id: parseInt(hubRecordId, 10) } });
+                const currentHubLower = (existingHub?.status || '').toLowerCase();
+                let hubStatus = `On process-${newOverallProg}%`;
+                if (isCompleted || newOverallProg >= 100) hubStatus = 'Completed';
+                else if (currentHubLower.includes('snag')) hubStatus = 'Snag work';
+                else if (newOverallProg === 0) hubStatus = existingHub?.status || 'Pending';
+
                 const paymentEntries = (existingHub?.remarks || '')
                     .split('|')
                     .map(s => s.trim())
