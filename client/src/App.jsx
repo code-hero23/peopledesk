@@ -60,11 +60,13 @@ import AELocationWatcher from './components/AELocationWatcher';
 function App() {
   const [isAEManagerApp, setIsAEManagerApp] = useState(false);
   const [isDriverApp, setIsDriverApp] = useState(import.meta.env.VITE_APP_FLAVOR === 'driver');
+  const [flavorChecked, setFlavorChecked] = useState(!Capacitor.isNativePlatform() || import.meta.env.VITE_APP_FLAVOR === 'driver');
 
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
     if (import.meta.env.VITE_APP_FLAVOR === 'driver') {
       setIsDriverApp(true);
+      setFlavorChecked(true);
       return;
     }
     const detectFlavor = async () => {
@@ -75,16 +77,22 @@ function App() {
           if (info?.isAEManager || (info?.packageName && info.packageName.toLowerCase().includes('aemanager'))) {
             setIsAEManagerApp(true);
           }
-          if (info?.packageName && info.packageName.toLowerCase().includes('driver')) {
+          if (info?.isDriver || (info?.packageName && info.packageName.toLowerCase().includes('driver'))) {
             setIsDriverApp(true);
           }
         }
       } catch (e) {
         console.warn('Could not detect app flavor:', e);
+      } finally {
+        setFlavorChecked(true);
       }
     };
     detectFlavor();
   }, []);
+
+  if (Capacitor.isNativePlatform() && !flavorChecked) {
+    return null;
+  }
 
   // Native Call Sync APK (com.peopledesk.app) always opens directly into the Call Sync Device Activation screen
   if (Capacitor.isNativePlatform() && !isAEManagerApp && !isDriverApp) {

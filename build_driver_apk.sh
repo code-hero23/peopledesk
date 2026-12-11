@@ -12,6 +12,9 @@ VITE_APP_FLAVOR=driver npm run build
 
 echo "[2/4] Syncing Capacitor Android project..."
 npx cap sync android
+if [ -f "scripts/clean-android-assets.js" ]; then
+  node scripts/clean-android-assets.js
+fi
 
 echo "[3/4] Building Driver Release APK via Gradle..."
 cd android

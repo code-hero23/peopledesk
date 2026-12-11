@@ -599,12 +599,15 @@ public class CallLogPlugin extends Plugin {
             String pkg = getContext().getPackageName();
             ret.put("packageName", pkg);
             boolean isAE = pkg != null && pkg.toLowerCase().contains("aemanager");
+            boolean isDriver = pkg != null && pkg.toLowerCase().contains("driver");
             ret.put("isAEManager", isAE);
+            ret.put("isDriver", isDriver);
             ret.put("isNative", true);
             call.resolve(ret);
         } catch (Exception e) {
             ret.put("packageName", "unknown");
             ret.put("isAEManager", false);
+            ret.put("isDriver", false);
             ret.put("isNative", true);
             call.resolve(ret);
         }

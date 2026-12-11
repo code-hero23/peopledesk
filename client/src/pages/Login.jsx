@@ -18,7 +18,16 @@ function Login() {
         return false;
     });
 
-    const [showCallSyncSetup, setShowCallSyncSetup] = useState(Capacitor.isNativePlatform() && !isAEManagerApp);
+    const [isDriverApp, setIsDriverApp] = useState(() => {
+        if (import.meta.env.VITE_APP_FLAVOR === 'driver') return true;
+        if (typeof window !== 'undefined') {
+            const params = new URLSearchParams(window.location.search);
+            return params.get('app') === 'driver' || params.get('flavor') === 'driver';
+        }
+        return false;
+    });
+
+    const [showCallSyncSetup, setShowCallSyncSetup] = useState(Capacitor.isNativePlatform() && !isAEManagerApp && !isDriverApp);
     const [accessDeniedError, setAccessDeniedError] = useState('');
 
     const [formData, setFormData] = useState({
@@ -35,7 +44,7 @@ function Login() {
         (state) => state.auth
     );
 
-    // Detect if running native AE Manager APK
+    // Detect if running native AE Manager or Driver APK
     useEffect(() => {
         const checkAppFlavor = async () => {
             if (!Capacitor.isNativePlatform()) return;
@@ -47,8 +56,16 @@ function Login() {
                         info?.isAEManager ||
                         (info?.packageName && info.packageName.toLowerCase().includes('aemanager'))
                     );
+                    const isDriver = Boolean(
+                        info?.isDriver ||
+                        (info?.packageName && info.packageName.toLowerCase().includes('driver'))
+                    );
                     if (isAE) {
                         setIsAEManagerApp(true);
+                        setShowCallSyncSetup(false);
+                    }
+                    if (isDriver) {
+                        setIsDriverApp(true);
                         setShowCallSyncSetup(false);
                     }
                 }
@@ -99,7 +116,7 @@ function Login() {
         dispatch(reset());
     }, [user, isSuccess, isAEManagerApp, navigate, dispatch]);
 
-    if (showCallSyncSetup && Capacitor.isNativePlatform() && !isAEManagerApp) {
+    if (showCallSyncSetup && Capacitor.isNativePlatform() && !isAEManagerApp && !isDriverApp) {
         return <CallSyncDeviceSetup />;
     }
 
