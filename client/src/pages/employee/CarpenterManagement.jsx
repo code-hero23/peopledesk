@@ -1258,7 +1258,22 @@ const CarpenterManagement = () => {
         endDate.setDate(endDate.getDate() + 6);
         endDate.setHours(23, 59, 59, 999);
 
-        const rows = recentPaidPayments.filter((p) => {
+        const overallPayByCarp = {};
+        (carpenterPaymentLedger || []).forEach((c) => {
+            const k = (c.carpenterName || '').trim().toLowerCase();
+            if (k) overallPayByCarp[k] = Number(c.totalAdvance) || 0;
+        });
+        const allTimePaidByCarp = {};
+        recentPaidPayments.forEach((p) => {
+            const k = (p.liveCarpenter || '').trim().toLowerCase();
+            if (k) allTimePaidByCarp[k] = (allTimePaidByCarp[k] || 0) + (Number(p.amount) || 0);
+        });
+        const getOverallPaid = (name) => {
+            const k = (name || '').trim().toLowerCase();
+            return Math.max(overallPayByCarp[k] || 0, allTimePaidByCarp[k] || 0);
+        };
+
+        const rawRows = recentPaidPayments.filter((p) => {
             if (!p.paidAt) return false;
             const t = new Date(p.paidAt).getTime();
             return t >= startDate.getTime() && t <= endDate.getTime();
@@ -1267,12 +1282,18 @@ const CarpenterManagement = () => {
         let totalAmount = 0;
         const carpMap = {};
         const modeMap = {};
-        rows.forEach((p) => {
+        const rows = rawRows.map((p) => {
             const amt = Number(p.amount) || 0;
             totalAmount += amt;
             const cKey = (p.liveCarpenter || 'Unknown').trim();
             if (!carpMap[cKey]) {
-                carpMap[cKey] = { carpenterName: cKey, txCount: 0, siteKeys: new Set(), totalPaid: 0 };
+                carpMap[cKey] = {
+                    carpenterName: cKey,
+                    txCount: 0,
+                    siteKeys: new Set(),
+                    totalPaid: 0,
+                    overallPaid: getOverallPaid(cKey)
+                };
             }
             carpMap[cKey].txCount += 1;
             carpMap[cKey].siteKeys.add(p.carpenterRecordId || p.carpenterRecord?.siteName || p.id);
@@ -1280,10 +1301,21 @@ const CarpenterManagement = () => {
 
             const mode = p.paymentMethod || 'Unspecified';
             modeMap[mode] = (modeMap[mode] || 0) + amt;
+
+            return {
+                ...p,
+                overallCarpenterPay: getOverallPaid(cKey)
+            };
         });
 
         const carpenterSummaries = Object.values(carpMap)
-            .map((c) => ({ carpenterName: c.carpenterName, txCount: c.txCount, sitesCount: c.siteKeys.size, totalPaid: c.totalPaid }))
+            .map((c) => ({
+                carpenterName: c.carpenterName,
+                txCount: c.txCount,
+                sitesCount: c.siteKeys.size,
+                totalPaid: c.totalPaid,
+                overallPaid: c.overallPaid
+            }))
             .sort((a, b) => b.totalPaid - a.totalPaid);
 
         return {
@@ -1296,7 +1328,7 @@ const CarpenterManagement = () => {
             carpenterSummaries,
             modeMap
         };
-    }, [recentPaidPayments, selectedWeekStart]);
+    }, [recentPaidPayments, selectedWeekStart, carpenterPaymentLedger]);
 
     const handleOpenRecordAdvance = (siteItem, carpenterName) => {
         const curAdv = Number(siteItem.advance) || 0;
@@ -1609,26 +1641,32 @@ const CarpenterManagement = () => {
         const weekRangeStr = `${weeklySheetData.startDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} to ${weeklySheetData.endDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}`;
         const aoa = [
             [`WEEKLY CARPENTER PAYMENT SHEET (${weekRangeStr})`],
-            ['#', 'Date', 'Carpenter Name', 'Client Name', 'Site Name', 'AE Name', 'Type', 'Reason / Stage', 'Paid Through', 'Paid / Approved By', 'Amount Paid (₹)'],
+            ['#', 'Date', 'Carpenter Name', 'Client Name', 'Paid / Approved By', 'Amount Paid (₹)', 'Overall Carpenter Pay (₹)'],
             ...weeklySheetData.rows.map((p, idx) => [
                 idx + 1,
                 p.paidAt ? new Date(p.paidAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '',
                 p.liveCarpenter || '',
                 p.carpenterRecord?.clientName || '',
-                p.carpenterRecord?.siteName || '',
-                p.aeName || '',
-                p.type === 'ADDITIONAL' ? 'Additional' : 'Payment',
-                p.reason || '',
-                p.paymentMethod || '—',
                 p.approvedBy || p.requestedBy || '',
-                Number(p.amount) || 0
+                Number(p.amount) || 0,
+                Number(p.overallCarpenterPay) || 0
             ]),
-            ['', '', '', '', '', '', '', '', '', 'WEEKLY TOTAL PAID (₹)', weeklySheetData.totalAmount]
+            ['', '', '', '', 'WEEKLY TOTAL PAID (₹)', weeklySheetData.totalAmount, ''],
+            [],
+            ['CARPENTER-WISE WEEKLY & OVERALL SUMMARY'],
+            ['#', 'Carpenter Name', 'Sites', 'Transactions', 'Weekly Paid (₹)', 'Overall Carpenter Pay (₹)'],
+            ...weeklySheetData.carpenterSummaries.map((c, idx) => [
+                idx + 1,
+                c.carpenterName,
+                c.sitesCount,
+                c.txCount,
+                Number(c.totalPaid) || 0,
+                Number(c.overallPaid) || 0
+            ])
         ];
         const ws = XLSX.utils.aoa_to_sheet(aoa);
         ws['!cols'] = [
-            { wch: 5 }, { wch: 14 }, { wch: 20 }, { wch: 22 }, { wch: 24 },
-            { wch: 14 }, { wch: 12 }, { wch: 28 }, { wch: 16 }, { wch: 18 }, { wch: 16 }
+            { wch: 6 }, { wch: 15 }, { wch: 22 }, { wch: 24 }, { wch: 20 }, { wch: 18 }, { wch: 24 }
         ];
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, ws, 'Weekly Payment Sheet');
@@ -3788,6 +3826,7 @@ const CarpenterManagement = () => {
                                                     <th className="py-2 px-4 text-center">Sites</th>
                                                     <th className="py-2 px-4 text-center">Transactions</th>
                                                     <th className="py-2 px-4 text-right">Weekly Paid (₹)</th>
+                                                    <th className="py-2 px-4 text-right">Overall Carpenter Pay (₹)</th>
                                                 </tr>
                                             </thead>
                                             <tbody className="divide-y divide-slate-200">
@@ -3798,6 +3837,7 @@ const CarpenterManagement = () => {
                                                         <td className="py-2 px-4 text-center font-mono font-bold text-slate-700">{c.sitesCount}</td>
                                                         <td className="py-2 px-4 text-center font-mono font-bold text-slate-700">{c.txCount}</td>
                                                         <td className="py-2 px-4 text-right font-mono font-black text-emerald-800">{formatCurrency(c.totalPaid)}</td>
+                                                        <td className="py-2 px-4 text-right font-mono font-black text-indigo-800">{formatCurrency(c.overallPaid)}</td>
                                                     </tr>
                                                 ))}
                                             </tbody>
@@ -3828,19 +3868,16 @@ const CarpenterManagement = () => {
                                                 <th className="py-2.5 px-3">#</th>
                                                 <th className="py-2.5 px-3">Date</th>
                                                 <th className="py-2.5 px-3">Carpenter</th>
-                                                <th className="py-2.5 px-3">Client / Site</th>
-                                                <th className="py-2.5 px-3">AE</th>
-                                                <th className="py-2.5 px-3">Type</th>
-                                                <th className="py-2.5 px-3">Remarks / Stage</th>
-                                                <th className="py-2.5 px-3 text-center">Paid Through</th>
+                                                <th className="py-2.5 px-3">Client Name</th>
                                                 <th className="py-2.5 px-3">Paid By</th>
                                                 <th className="py-2.5 px-3 text-right">Amount Paid (₹)</th>
+                                                <th className="py-2.5 px-3 text-right">Overall Carpenter Pay (₹)</th>
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-slate-200">
                                             {weeklySheetData.rows.length === 0 ? (
                                                 <tr>
-                                                    <td colSpan={10} className="py-10 text-center text-xs font-bold text-slate-500">
+                                                    <td colSpan={7} className="py-10 text-center text-xs font-bold text-slate-500">
                                                         No payments recorded in this week. Use Prev / Next Week or Release Payment.
                                                     </td>
                                                 </tr>
@@ -3853,29 +3890,16 @@ const CarpenterManagement = () => {
                                                         </td>
                                                         <td className="py-2 px-3 font-black text-slate-900">{p.liveCarpenter}</td>
                                                         <td className="py-2 px-3 font-bold text-slate-800">
-                                                            {p.carpenterRecord?.clientName} — {p.carpenterRecord?.siteName}
-                                                        </td>
-                                                        <td className="py-2 px-3">
-                                                            <span className={`inline-block px-1.5 py-0.5 rounded text-[9px] font-black uppercase border ${getAEPillStyle(p.aeName)}`}>
-                                                                {p.aeName || '—'}
-                                                            </span>
-                                                        </td>
-                                                        <td className="py-2 px-3">
-                                                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${p.type === 'ADDITIONAL' ? 'bg-emerald-100 text-emerald-900' : 'bg-blue-100 text-blue-900'}`}>
-                                                                {p.type === 'ADDITIONAL' ? 'Additional' : 'Payment'}
-                                                            </span>
-                                                        </td>
-                                                        <td className="py-2 px-3 text-slate-700">{p.reason || '—'}</td>
-                                                        <td className="py-2 px-3 text-center">
-                                                            <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-300 text-[10px] font-black uppercase whitespace-nowrap">
-                                                                {p.paymentMethod || '—'}
-                                                            </span>
+                                                            {p.carpenterRecord?.clientName || '—'}
                                                         </td>
                                                         <td className="py-2 px-3 text-xs text-slate-600 font-semibold whitespace-nowrap">
                                                             {p.approvedBy || p.requestedBy || 'Admin/COO'}
                                                         </td>
                                                         <td className="py-2 px-3 text-right font-mono font-black text-emerald-800 whitespace-nowrap">
                                                             {formatCurrency(p.amount)}
+                                                        </td>
+                                                        <td className="py-2 px-3 text-right font-mono font-black text-indigo-800 whitespace-nowrap">
+                                                            {formatCurrency(p.overallCarpenterPay)}
                                                         </td>
                                                     </tr>
                                                 ))
@@ -3884,12 +3908,13 @@ const CarpenterManagement = () => {
                                         {weeklySheetData.rows.length > 0 && (
                                             <tfoot className="bg-emerald-50 border-t-2 border-emerald-300">
                                                 <tr>
-                                                    <td colSpan={9} className="py-2.5 px-3 text-right font-black uppercase text-xs text-emerald-950">
+                                                    <td colSpan={5} className="py-2.5 px-3 text-right font-black uppercase text-xs text-emerald-950">
                                                         Weekly Total Paid
                                                     </td>
                                                     <td className="py-2.5 px-3 text-right font-mono font-black text-sm text-emerald-900 whitespace-nowrap">
                                                         {formatCurrency(weeklySheetData.totalAmount)}
                                                     </td>
+                                                    <td />
                                                 </tr>
                                             </tfoot>
                                         )}
