@@ -451,6 +451,31 @@ const updateAssignment = async (req, res) => {
             });
         }
 
+        // Resolve or sync linked Carpenter Hub record when carpenter changes (or recordId missing)
+        let resolvedHubId = finalRecordId;
+        if (!resolvedHubId && (cur.clientName || cur.siteName)) {
+            const matchedHub = await prisma.carpenterRecord.findFirst({
+                where: {
+                    clientName: { equals: (cur.clientName || cur.siteName || '').trim(), mode: 'insensitive' },
+                    carpenterName: { equals: (cur.carpenterName || '').trim(), mode: 'insensitive' }
+                }
+            });
+            if (matchedHub) {
+                resolvedHubId = matchedHub.id;
+                finalRecordId = matchedHub.id;
+            }
+        }
+        if (resolvedHubId && carpenterName && carpenterName.trim() && carpenterName.trim().toLowerCase() !== (cur.carpenterName || '').trim().toLowerCase()) {
+            try {
+                await prisma.carpenterRecord.update({
+                    where: { id: parseInt(resolvedHubId, 10) },
+                    data: { carpenterName: finalCarpenter }
+                });
+            } catch (syncErr) {
+                console.warn('Sync carpenterName to CarpenterRecord failed:', syncErr.message);
+            }
+        }
+
         const updated = await prisma.$queryRawUnsafe(`
             UPDATE "CarpenterSiteAssignment"
             SET "siteName" = $1, "clientName" = $2, "aeName" = $3, "siteAddress" = $4, "carpenterName" = $5,
@@ -505,15 +530,40 @@ const changeCarpenter = async (req, res) => {
             reason: handoverReason || 'Carpenter transition'
         });
 
+        // Sync new carpenterName & carpenterRecordId to linked Carpenter Hub record
+        let linkedHubId = cur.carpenterRecordId;
+        if (!linkedHubId && (cur.clientName || cur.siteName)) {
+            try {
+                const matchedHub = await prisma.carpenterRecord.findFirst({
+                    where: {
+                        clientName: { equals: (cur.clientName || cur.siteName || '').trim(), mode: 'insensitive' },
+                        carpenterName: { equals: (cur.carpenterName || '').trim(), mode: 'insensitive' }
+                    }
+                });
+                if (matchedHub) linkedHubId = matchedHub.id;
+            } catch (e) { /* ignore lookup failure */ }
+        }
+        if (linkedHubId) {
+            try {
+                await prisma.carpenterRecord.update({
+                    where: { id: parseInt(linkedHubId, 10) },
+                    data: { carpenterName: newCarpenterName.trim() }
+                });
+            } catch (syncErr) {
+                console.warn('Sync new carpenter to CarpenterRecord failed:', syncErr.message);
+            }
+        }
+
         const updated = await prisma.$queryRawUnsafe(`
             UPDATE "CarpenterSiteAssignment"
             SET "carpenterName" = $1,
                 "carpenterPhone" = $2,
                 "carpentersHistory" = $3::jsonb,
+                "carpenterRecordId" = COALESCE("carpenterRecordId", $4),
                 "updatedAt" = NOW()
-            WHERE id = $4
+            WHERE id = $5
             RETURNING *
-        `, newCarpenterName.trim(), (newCarpenterPhone || '').trim(), JSON.stringify(history), id);
+        `, newCarpenterName.trim(), (newCarpenterPhone || '').trim(), JSON.stringify(history), linkedHubId || null, id);
 
         res.json({
             message: `Carpenter successfully changed to ${newCarpenterName}`,

@@ -155,6 +155,7 @@ const updateCarpenterRecord = async (req, res) => {
         // Balance: Cookscape Rate + Additional Work - Rework - Advance
         const balance = csRate + addWork - rework - adv;
 
+        const existingBefore = await prisma.carpenterRecord.findUnique({ where: { id: parseInt(id) } });
         const record = await prisma.carpenterRecord.update({
             where: { id: parseInt(id) },
             data: {
@@ -173,6 +174,19 @@ const updateCarpenterRecord = async (req, res) => {
                 status
             }
         });
+
+        // Keep linked CarpenterSiteAssignment carpenterName synced when updated in Hub
+        if (carpenterName && existingBefore && carpenterName.trim().toLowerCase() !== (existingBefore.carpenterName || '').trim().toLowerCase()) {
+            try {
+                await prisma.$queryRawUnsafe(
+                    `UPDATE "CarpenterSiteAssignment" SET "carpenterName" = $1, "updatedAt" = NOW() WHERE "carpenterRecordId" = $2`,
+                    carpenterName.trim(),
+                    record.id
+                );
+            } catch (syncErr) {
+                console.warn('Sync carpenterName to CarpenterSiteAssignment failed:', syncErr.message);
+            }
+        }
         res.json(record);
     } catch (error) {
         console.error(error);

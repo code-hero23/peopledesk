@@ -997,12 +997,16 @@ const CarpenterManagement = () => {
         }
         const aName = (assignment.siteName || assignment.clientName || '').toLowerCase().trim();
         const aCarpenter = (assignment.carpenterName || '').toLowerCase().trim();
+        const histNames = (Array.isArray(assignment.carpentersHistory) ? assignment.carpentersHistory : [])
+            .map(h => (h.carpenterName || '').toLowerCase().trim())
+            .filter(Boolean);
         return (carpenterRecords || []).find(r => {
             const rClient = (r.clientName || '').toLowerCase().trim();
             const rSite = (r.siteName || '').toLowerCase().trim();
             const rCarpenter = (r.carpenterName || '').toLowerCase().trim();
             const nameMatch = aName && (rClient.includes(aName) || aName.includes(rClient) || rSite.includes(aName) || aName.includes(rSite));
-            const carpMatch = aCarpenter && rCarpenter && (aCarpenter.includes(rCarpenter) || rCarpenter.includes(aCarpenter));
+            const carpMatch = (aCarpenter && rCarpenter && (aCarpenter.includes(rCarpenter) || rCarpenter.includes(aCarpenter))) ||
+                (rCarpenter && histNames.some(hn => hn.includes(rCarpenter) || rCarpenter.includes(hn)));
             return (nameMatch && carpMatch) || (nameMatch && !aCarpenter) || (carpMatch && !aName);
         });
     };
@@ -1020,8 +1024,12 @@ const CarpenterManagement = () => {
         return (assignments || []).find(a => {
             const aName = (a.siteName || a.clientName || '').toLowerCase().trim();
             const aCarpenter = (a.carpenterName || '').toLowerCase().trim();
+            const histNames = (Array.isArray(a.carpentersHistory) ? a.carpentersHistory : [])
+                .map(h => (h.carpenterName || '').toLowerCase().trim())
+                .filter(Boolean);
             const nameMatch = (rClient && aName.includes(rClient)) || (rSite && aName.includes(rSite)) || (aName && (rClient.includes(aName) || rSite.includes(aName)));
-            const carpMatch = rCarpenter && aCarpenter && (rCarpenter.includes(aCarpenter) || aCarpenter.includes(rCarpenter));
+            const carpMatch = (rCarpenter && aCarpenter && (rCarpenter.includes(aCarpenter) || aCarpenter.includes(rCarpenter))) ||
+                (rCarpenter && histNames.some(hn => hn.includes(rCarpenter) || rCarpenter.includes(hn)));
             return (nameMatch && carpMatch) || (nameMatch && !rCarpenter) || (carpMatch && !rClient && !rSite);
         });
     };
@@ -1038,7 +1046,8 @@ const CarpenterManagement = () => {
 
         // 1. Process from carpenterRecords (primary financial hub records)
         (carpenterRecords || []).forEach(r => {
-            const rawName = (r.carpenterName || '').trim();
+            const matchingAssign = findLinkedAssignment(r);
+            const rawName = (matchingAssign?.carpenterName || r.carpenterName || '').trim();
             if (!rawName || rawName === 'To Be Assigned') return;
             const key = rawName.toLowerCase();
             if (!carpenterMap[key]) {
@@ -1064,16 +1073,12 @@ const CarpenterManagement = () => {
             const adv = Number(r.advance) || 0;
             const bal = cs + addWork - rework - adv;
 
-            // Find matching assignment for phone and live progress
-            const matchingAssign = (assignments || []).find(a => 
-                a.carpenterRecordId === r.id ||
-                ((a.carpenterName || '').trim().toLowerCase() === key &&
-                 (a.siteName || a.clientName || '').toLowerCase().includes((r.clientName || r.siteName || '').toLowerCase()))
-            );
-
             if (matchingAssign?.carpenterPhone && !carpenterMap[key].carpenterPhone) {
                 carpenterMap[key].carpenterPhone = matchingAssign.carpenterPhone;
             }
+
+            const hist = Array.isArray(matchingAssign?.carpentersHistory) ? matchingAssign.carpentersHistory : [];
+            const prevCarpenter = hist.length > 0 ? hist[hist.length - 1]?.carpenterName : null;
 
             carpenterMap[key].totalWO += wo;
             carpenterMap[key].totalLeo += leo;
@@ -1095,54 +1100,11 @@ const CarpenterManagement = () => {
                 reworkPayment: rework,
                 advance: adv,
                 balance: bal,
+                prevCarpenter,
                 progressPercentage: matchingAssign?.progressPercentage || (r.status === 'Completed' ? 100 : 90),
                 status: r.status || matchingAssign?.status || 'Active',
                 remarks: r.remarks || ''
             });
-        });
-
-        // 2. Incorporate any assignments not yet recorded in carpenterRecords
-        (assignments || []).forEach(a => {
-            const rawName = (a.carpenterName || '').trim();
-            if (!rawName || rawName === 'To Be Assigned') return;
-            const key = rawName.toLowerCase();
-            if (!carpenterMap[key]) {
-                carpenterMap[key] = {
-                    carpenterName: rawName,
-                    carpenterPhone: a.carpenterPhone || '',
-                    sites: [],
-                    totalWO: 0,
-                    totalLeo: 0,
-                    totalCS: 0,
-                    totalAdvance: 0,
-                    totalBalance: 0
-                };
-            } else if (a.carpenterPhone && !carpenterMap[key].carpenterPhone) {
-                carpenterMap[key].carpenterPhone = a.carpenterPhone;
-            }
-
-            const alreadyAdded = carpenterMap[key].sites.some(
-                s => (s.assignmentId && s.assignmentId === a.id) || (a.carpenterRecordId && s.recordId === a.carpenterRecordId)
-            );
-            if (!alreadyAdded) {
-                carpenterMap[key].sites.push({
-                    id: `assign-${a.id}`,
-                    recordId: a.carpenterRecordId || null,
-                    assignmentId: a.id,
-                    clientName: a.clientName || a.siteName,
-                    siteName: a.siteName || a.clientName,
-                    siteAddress: a.siteAddress || a.siteName || '',
-                    aeName: a.aeName || '—',
-                    workOrderValue: 0,
-                    leoSirRate: 0,
-                    cookscapeRate: 0,
-                    advance: 0,
-                    balance: 0,
-                    progressPercentage: a.progressPercentage || 0,
-                    status: a.status || 'IN_PROGRESS',
-                    remarks: a.remarks || ''
-                });
-            }
         });
 
         return Object.values(carpenterMap).sort((a, b) => b.totalCS - a.totalCS);
@@ -2413,7 +2375,7 @@ const CarpenterManagement = () => {
                                                                             leoSirRate: '',
                                                                             cookscapeRate: '',
                                                                             advance: '',
-                                                                            remarks: `Linked to Site Assignment #${item.id}`,
+                                                                            remarks: '',
                                                                             status: 'On process-90%'
                                                                         });
                                                                         setActiveTab('CARPENTER_HUB');
@@ -2937,10 +2899,24 @@ const CarpenterManagement = () => {
                                                 </td>
 
                                                 <td className="py-1.5 px-1 w-[80px]">
-                                                    <div className="w-[76px] flex items-center gap-1 font-black text-black text-[10px] leading-tight">
-                                                        <HardHat size={10} className="text-amber-600 flex-shrink-0" />
-                                                        <span className="break-words">{item.carpenterName || '—'}</span>
-                                                    </div>
+                                                    {(() => {
+                                                        const displayCarp = linkedAssign?.carpenterName || item.carpenterName || '—';
+                                                        const hist = Array.isArray(linkedAssign?.carpentersHistory) ? linkedAssign.carpentersHistory : [];
+                                                        const prevCarp = hist.length > 0 ? hist[hist.length - 1]?.carpenterName : null;
+                                                        return (
+                                                            <div className="w-[76px] space-y-0.5">
+                                                                <div className="flex items-center gap-1 font-black text-black text-[10px] leading-tight">
+                                                                    <HardHat size={10} className="text-amber-600 flex-shrink-0" />
+                                                                    <span className="break-words">{displayCarp}</span>
+                                                                </div>
+                                                                {prevCarp && (
+                                                                    <div className="text-[8.5px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-1 py-0.2 leading-tight truncate" title={`Previous carpenter: ${prevCarp}`}>
+                                                                        prev: {prevCarp}
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                        );
+                                                    })()}
                                                 </td>
 
                                                 <td className="py-1.5 px-2 xl:px-2.5 text-right font-mono font-black text-[11px] xl:text-xs text-black bg-rose-50/40 border-l border-rose-200 whitespace-nowrap">
@@ -3180,7 +3156,7 @@ const CarpenterManagement = () => {
                                                                 additionalWorkPayment: '',
                                                                 reworkPayment: '',
                                                                 advance: '',
-                                                                remarks: `Linked to Site Assignment #${site.id}`,
+                                                                remarks: '',
                                                                 status: 'On process-90%'
                                                             });
                                                             setShowHubModal(true);
@@ -3465,7 +3441,23 @@ const CarpenterManagement = () => {
                                                     {adj.carpenterRecord?.clientName} — {adj.carpenterRecord?.siteName}
                                                 </td>
                                                 <td className="py-2.5 px-4 font-bold text-slate-700">
-                                                    {adj.carpenterRecord?.carpenterName}
+                                                    {(() => {
+                                                        const linkedRec = (carpenterRecords || []).find(r => r.id === adj.carpenterRecordId);
+                                                        const linkedAssign = linkedRec ? findLinkedAssignment(linkedRec) : null;
+                                                        const liveCarp = linkedAssign?.carpenterName || adj.carpenterRecord?.carpenterName || '—';
+                                                        const hist = Array.isArray(linkedAssign?.carpentersHistory) ? linkedAssign.carpentersHistory : [];
+                                                        const prevCarp = hist.length > 0 ? hist[hist.length - 1]?.carpenterName : null;
+                                                        return (
+                                                            <div>
+                                                                <div>{liveCarp}</div>
+                                                                {prevCarp && (
+                                                                    <span className="inline-block mt-0.5 text-[9px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.2">
+                                                                        prev: {prevCarp}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        );
+                                                    })()}
                                                 </td>
                                                 <td className="py-2.5 px-4 text-xs text-slate-700">
                                                     <div className="font-semibold">{adj.reason || '—'}</div>
@@ -3663,8 +3655,15 @@ const CarpenterManagement = () => {
                                                             title="Click to view site details"
                                                         >
                                                             <td className="py-2.5 px-3">
-                                                                <div className="font-black text-black text-sm">
-                                                                    {site.clientName || site.siteName}
+                                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                                    <span className="font-black text-black text-sm">
+                                                                        {site.clientName || site.siteName}
+                                                                    </span>
+                                                                    {site.prevCarpenter && (
+                                                                        <span className="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">
+                                                                            prev: {site.prevCarpenter}
+                                                                        </span>
+                                                                    )}
                                                                 </div>
                                                                 <div className="text-xs text-slate-600 flex items-center gap-1 mt-0.5">
                                                                     <MapPin size={12} className="text-slate-400 flex-shrink-0" />
@@ -4523,7 +4522,7 @@ const CarpenterManagement = () => {
                                                                 workOrderValue: '',
                                                                 cookscapeRate: '',
                                                                 advance: '',
-                                                                remarks: `Linked to Site Assignment #${activeAssignmentDetails.id}`,
+                                                                remarks: '',
                                                                 status: 'On process-90%'
                                                             });
                                                             setActiveTab('CARPENTER_HUB');
@@ -4666,26 +4665,22 @@ const CarpenterManagement = () => {
                             </div>
 
                             <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-between gap-2 bg-slate-50 flex-shrink-0">
-                                {canCrudCarpenterHub && activeAssignmentDetails ? (
+                                {canCrudCarpenterHub && activeAssignmentDetails && findLinkedHubRecord(activeAssignmentDetails) ? (
                                     <button
                                         type="button"
                                         onClick={() => {
                                             const linkedHub = findLinkedHubRecord(activeAssignmentDetails);
-                                            if (linkedHub) {
-                                                setShowDetailsModal(false);
-                                                setAdjustmentForm({
-                                                    carpenterRecordId: String(linkedHub.id),
-                                                    type: 'PAYMENT',
-                                                    employeeCount: '1',
-                                                    reason: `${activeAssignmentDetails.progressPercentage || 0}% work progress reviewed`,
-                                                    amount: '',
-                                                    paymentMethod: 'UPI / GPay'
-                                                });
-                                                setShowAdjustmentModal(true);
-                                            } else {
-                                                setShowDetailsModal(false);
-                                                handleOpenRecordAdvance(activeAssignmentDetails, activeAssignmentDetails.carpenterName);
-                                            }
+                                            if (!linkedHub) return;
+                                            setShowDetailsModal(false);
+                                            setAdjustmentForm({
+                                                carpenterRecordId: String(linkedHub.id),
+                                                type: 'PAYMENT',
+                                                employeeCount: '1',
+                                                reason: `${activeAssignmentDetails.progressPercentage || 0}% work progress reviewed`,
+                                                amount: '',
+                                                paymentMethod: 'UPI / GPay'
+                                            });
+                                            setShowAdjustmentModal(true);
                                         }}
                                         className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black uppercase shadow-sm transition-colors"
                                     >
@@ -4997,7 +4992,23 @@ const CarpenterManagement = () => {
                                                         {adj.carpenterRecord?.clientName} — {adj.carpenterRecord?.siteName}
                                                     </td>
                                                     <td className="py-3 px-4 font-bold text-slate-700">
-                                                        {adj.carpenterRecord?.carpenterName}
+                                                        {(() => {
+                                                            const linkedRec = (carpenterRecords || []).find(r => r.id === adj.carpenterRecordId);
+                                                            const linkedAssign = linkedRec ? findLinkedAssignment(linkedRec) : null;
+                                                            const liveCarp = linkedAssign?.carpenterName || adj.carpenterRecord?.carpenterName || '—';
+                                                            const hist = Array.isArray(linkedAssign?.carpentersHistory) ? linkedAssign.carpentersHistory : [];
+                                                            const prevCarp = hist.length > 0 ? hist[hist.length - 1]?.carpenterName : null;
+                                                            return (
+                                                                <div>
+                                                                    <div>{liveCarp}</div>
+                                                                    {prevCarp && (
+                                                                        <span className="inline-block mt-0.5 text-[9px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.2">
+                                                                            prev: {prevCarp}
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            );
+                                                        })()}
                                                     </td>
                                                     <td className="py-3 px-4 text-center font-mono font-black">
                                                         {adj.type === 'ADDITIONAL' ? adj.employeeCount : '—'}
@@ -5127,11 +5138,15 @@ const CarpenterManagement = () => {
                                         className="w-full px-3.5 py-2.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-slate-900 outline-none"
                                     >
                                         <option value="">-- Select Site & Carpenter --</option>
-                                        {(carpenterRecords || []).map((r) => (
-                                            <option key={r.id} value={r.id}>
-                                                {r.clientName} - {r.siteName} ({r.carpenterName})
-                                            </option>
-                                        ))}
+                                        {(carpenterRecords || []).map((r) => {
+                                            const linkedAssign = findLinkedAssignment(r);
+                                            const liveCarp = linkedAssign?.carpenterName || r.carpenterName;
+                                            return (
+                                                <option key={r.id} value={r.id}>
+                                                    {r.clientName} - {r.siteName} ({liveCarp})
+                                                </option>
+                                            );
+                                        })}
                                     </select>
                                 </div>
                                 {adjustmentForm.type === 'ADDITIONAL' && (
