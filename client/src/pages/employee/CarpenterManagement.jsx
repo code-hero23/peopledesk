@@ -45,7 +45,9 @@ import {
     Users,
     ArrowRightLeft,
     History,
-    BellRing
+    BellRing,
+    ChevronLeft,
+    ChevronRight
 } from 'lucide-react';
 import {
     getCarpenterRecords,
@@ -246,14 +248,47 @@ const CarpenterManagement = () => {
     // Modal: Add / Edit Carpenter Hub Record
     const [showHubModal, setShowHubModal] = useState(false);
     const [isRefreshingAll, setIsRefreshingAll] = useState(false);
-    const [alertsSectionClosed, setAlertsSectionClosed] = useState(false);
+    const [alertsSectionClosed, setAlertsSectionClosed] = useState(() => {
+        try {
+            return localStorage.getItem('carpenter_alerts_section_closed') === 'true';
+        } catch {
+            return false;
+        }
+    });
+    const handleCloseAlertsSection = () => {
+        setAlertsSectionClosed(true);
+        try {
+            localStorage.setItem('carpenter_alerts_section_closed', 'true');
+        } catch (e) {
+            console.warn(e);
+        }
+    };
+    const handleReopenAlertsSection = () => {
+        setAlertsSectionClosed(false);
+        try {
+            localStorage.setItem('carpenter_alerts_section_closed', 'false');
+        } catch (e) {
+            console.warn(e);
+        }
+    };
     const [selectedHubIds, setSelectedHubIds] = useState([]);
     const [isBulkDeletingHub, setIsBulkDeletingHub] = useState(false);
     const [adjustments, setAdjustments] = useState([]);
     const [adjustmentsLoading, setAdjustmentsLoading] = useState(false);
     const [adjustmentTypeFilter, setAdjustmentTypeFilter] = useState('ALL');
     const [carpenterPaySearch, setCarpenterPaySearch] = useState('');
-    const [paymentHistoryView, setPaymentHistoryView] = useState('ALL'); // 'ALL' | 'REQUEST' | 'PAID'
+    const [paymentHistoryView, setPaymentHistoryView] = useState('ALL'); // 'ALL' | 'RECENT_PAY' | 'WEEKLY_SHEET' | 'REQUEST' | 'PAID'
+    const getMondayISO = (dateInput = new Date()) => {
+        const d = new Date(dateInput);
+        const day = d.getDay();
+        const diff = day === 0 ? -6 : 1 - day;
+        d.setDate(d.getDate() + diff);
+        const yr = d.getFullYear();
+        const mo = String(d.getMonth() + 1).padStart(2, '0');
+        const dt = String(d.getDate()).padStart(2, '0');
+        return `${yr}-${mo}-${dt}`;
+    };
+    const [selectedWeekStart, setSelectedWeekStart] = useState(() => getMondayISO(new Date()));
     const [showProjectSpendModal, setShowProjectSpendModal] = useState(false);
     const [projectSpendSearch, setProjectSpendSearch] = useState('');
     const [projectSpendCarpenterFilter, setProjectSpendCarpenterFilter] = useState('ALL');
@@ -1034,6 +1069,49 @@ const CarpenterManagement = () => {
         });
     };
 
+    const getCarpenterTenurePayments = (hubRecord, assignment) => {
+        const totalAdvance = Number(hubRecord?.advance) || 0;
+        const hist = Array.isArray(assignment?.carpentersHistory) ? assignment.carpentersHistory : [];
+        const past = hist.filter(h => h.endDate || h.status === 'RELIEVED' || h.status === 'INACTIVE');
+        if (past.length === 0) {
+            return { pastWithPaid: [], currentPaid: totalAdvance };
+        }
+
+        const recPayments = (adjustments || [])
+            .filter(a => a.carpenterRecordId === hubRecord?.id && a.type === 'PAYMENT' && a.status === 'APPROVED')
+            .sort((a, b) => new Date(a.createdAt || 0) - new Date(b.createdAt || 0));
+
+        const totalAdjPaid = recPayments.reduce((s, a) => s + (Number(a.amount) || 0), 0);
+        const baselineAdvance = Math.max(0, totalAdvance - totalAdjPaid);
+
+        let prevCutoff = 0;
+        let allocatedToPast = 0;
+        const pastWithPaid = past.map((ph, idx) => {
+            const endTs = ph.endDate ? new Date(ph.endDate).getTime() : 0;
+            const tenurePayments = endTs
+                ? recPayments.filter(a => {
+                    const ts = new Date(a.createdAt || 0).getTime();
+                    return ts > prevCutoff && ts <= endTs;
+                })
+                : [];
+            const adjSum = tenurePayments.reduce((s, a) => s + (Number(a.amount) || 0), 0);
+            const computed = (idx === 0 ? baselineAdvance : 0) + adjSum;
+            const paidAmount = ph.paidAmount != null && !isNaN(Number(ph.paidAmount))
+                ? Number(ph.paidAmount)
+                : Math.min(Math.max(0, totalAdvance - allocatedToPast), computed);
+            allocatedToPast += paidAmount;
+            if (endTs) prevCutoff = endTs;
+            return {
+                ...ph,
+                paidAmount,
+                tenurePayments
+            };
+        });
+
+        const currentPaid = Math.max(0, totalAdvance - allocatedToPast);
+        return { pastWithPaid, currentPaid };
+    };
+
     const visibleRecentLogs = useMemo(() => {
         return (recentLogs || []).filter(l => !dismissedAlertIds.includes(l.id));
     }, [recentLogs, dismissedAlertIds]);
@@ -1077,8 +1155,9 @@ const CarpenterManagement = () => {
                 carpenterMap[key].carpenterPhone = matchingAssign.carpenterPhone;
             }
 
-            const hist = Array.isArray(matchingAssign?.carpentersHistory) ? matchingAssign.carpentersHistory : [];
-            const prevCarpenter = hist.length > 0 ? hist[hist.length - 1]?.carpenterName : null;
+            const { pastWithPaid, currentPaid } = getCarpenterTenurePayments(r, matchingAssign);
+            const prevEntry = pastWithPaid.length > 0 ? pastWithPaid[pastWithPaid.length - 1] : null;
+            const prevCarpenter = prevEntry?.carpenterName || null;
 
             carpenterMap[key].totalWO += wo;
             carpenterMap[key].totalLeo += leo;
@@ -1101,6 +1180,8 @@ const CarpenterManagement = () => {
                 advance: adv,
                 balance: bal,
                 prevCarpenter,
+                pastCarpentersPaid: pastWithPaid,
+                currentCarpenterPaid: currentPaid,
                 progressPercentage: matchingAssign?.progressPercentage || (r.status === 'Completed' ? 100 : 90),
                 status: r.status || matchingAssign?.status || 'Active',
                 remarks: r.remarks || ''
@@ -1108,7 +1189,7 @@ const CarpenterManagement = () => {
         });
 
         return Object.values(carpenterMap).sort((a, b) => b.totalCS - a.totalCS);
-    }, [carpenterRecords, assignments]);
+    }, [carpenterRecords, assignments, adjustments]);
 
     const distinctPaymentCarpenters = useMemo(() => {
         return carpenterPaymentLedger.map(c => c.carpenterName);
@@ -1139,6 +1220,83 @@ const CarpenterManagement = () => {
         });
         return { totalContracts, totalAdvances, totalBalances, totalSites };
     }, [filteredCarpenterPaymentLedger]);
+
+    // Recent Pay & Weekly Payment Sheet Data (Admin & COO)
+    const recentPaidPayments = useMemo(() => {
+        const term = paymentHistorySearch.trim().toLowerCase();
+        return (adjustments || [])
+            .filter((a) => a.status === 'APPROVED' && (a.type === 'PAYMENT' || (a.type === 'ADDITIONAL' && a.paymentMethod)))
+            .map((a) => {
+                const linkedRec = (carpenterRecords || []).find((r) => r.id === a.carpenterRecordId);
+                const linkedAssign = linkedRec ? findLinkedAssignment(linkedRec) : null;
+                const liveCarpenter = linkedAssign?.carpenterName || a.carpenterRecord?.carpenterName || '—';
+                const paidAt = a.updatedAt || a.createdAt;
+                return {
+                    ...a,
+                    liveCarpenter,
+                    aeName: linkedRec?.aeName || a.carpenterRecord?.aeName || '—',
+                    paidAt
+                };
+            })
+            .filter((a) => {
+                if (selectedPaymentCarpenter !== 'ALL') {
+                    if ((a.liveCarpenter || '').toLowerCase() !== selectedPaymentCarpenter.toLowerCase()) return false;
+                }
+                if (term) {
+                    const txt = `${a.liveCarpenter} ${a.carpenterRecord?.clientName || ''} ${a.carpenterRecord?.siteName || ''} ${a.aeName || ''} ${a.reason || ''} ${a.paymentMethod || ''}`.toLowerCase();
+                    if (!txt.includes(term)) return false;
+                }
+                return true;
+            })
+            .sort((a, b) => new Date(b.paidAt || 0) - new Date(a.paidAt || 0));
+    }, [adjustments, carpenterRecords, assignments, selectedPaymentCarpenter, paymentHistorySearch]);
+
+    const weeklySheetData = useMemo(() => {
+        const startParts = (selectedWeekStart || getMondayISO()).split('-').map(Number);
+        const startDate = new Date(startParts[0], (startParts[1] || 1) - 1, startParts[2] || 1, 0, 0, 0, 0);
+        const endDate = new Date(startDate);
+        endDate.setDate(endDate.getDate() + 6);
+        endDate.setHours(23, 59, 59, 999);
+
+        const rows = recentPaidPayments.filter((p) => {
+            if (!p.paidAt) return false;
+            const t = new Date(p.paidAt).getTime();
+            return t >= startDate.getTime() && t <= endDate.getTime();
+        });
+
+        let totalAmount = 0;
+        const carpMap = {};
+        const modeMap = {};
+        rows.forEach((p) => {
+            const amt = Number(p.amount) || 0;
+            totalAmount += amt;
+            const cKey = (p.liveCarpenter || 'Unknown').trim();
+            if (!carpMap[cKey]) {
+                carpMap[cKey] = { carpenterName: cKey, txCount: 0, siteKeys: new Set(), totalPaid: 0 };
+            }
+            carpMap[cKey].txCount += 1;
+            carpMap[cKey].siteKeys.add(p.carpenterRecordId || p.carpenterRecord?.siteName || p.id);
+            carpMap[cKey].totalPaid += amt;
+
+            const mode = p.paymentMethod || 'Unspecified';
+            modeMap[mode] = (modeMap[mode] || 0) + amt;
+        });
+
+        const carpenterSummaries = Object.values(carpMap)
+            .map((c) => ({ carpenterName: c.carpenterName, txCount: c.txCount, sitesCount: c.siteKeys.size, totalPaid: c.totalPaid }))
+            .sort((a, b) => b.totalPaid - a.totalPaid);
+
+        return {
+            startDate,
+            endDate,
+            rows,
+            totalAmount,
+            paymentCount: rows.length,
+            uniqueCarpenters: carpenterSummaries.length,
+            carpenterSummaries,
+            modeMap
+        };
+    }, [recentPaidPayments, selectedWeekStart]);
 
     const handleOpenRecordAdvance = (siteItem, carpenterName) => {
         const curAdv = Number(siteItem.advance) || 0;
@@ -1441,6 +1599,42 @@ const CarpenterManagement = () => {
         XLSX.utils.book_append_sheet(wb, ws, 'Payments');
         XLSX.writeFile(wb, `${filenamePrefix}_${new Date().toISOString().split('T')[0]}.xlsx`);
         toast.success('Exported to Excel');
+    };
+
+    const handleExportWeeklyPaymentSheet = () => {
+        if (weeklySheetData.rows.length === 0) {
+            toast.info('No weekly payments found for the selected week');
+            return;
+        }
+        const weekRangeStr = `${weeklySheetData.startDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} to ${weeklySheetData.endDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}`;
+        const aoa = [
+            [`WEEKLY CARPENTER PAYMENT SHEET (${weekRangeStr})`],
+            ['#', 'Date', 'Carpenter Name', 'Client Name', 'Site Name', 'AE Name', 'Type', 'Reason / Stage', 'Paid Through', 'Paid / Approved By', 'Amount Paid (₹)'],
+            ...weeklySheetData.rows.map((p, idx) => [
+                idx + 1,
+                p.paidAt ? new Date(p.paidAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '',
+                p.liveCarpenter || '',
+                p.carpenterRecord?.clientName || '',
+                p.carpenterRecord?.siteName || '',
+                p.aeName || '',
+                p.type === 'ADDITIONAL' ? 'Additional' : 'Payment',
+                p.reason || '',
+                p.paymentMethod || '—',
+                p.approvedBy || p.requestedBy || '',
+                Number(p.amount) || 0
+            ]),
+            ['', '', '', '', '', '', '', '', '', 'WEEKLY TOTAL PAID (₹)', weeklySheetData.totalAmount]
+        ];
+        const ws = XLSX.utils.aoa_to_sheet(aoa);
+        ws['!cols'] = [
+            { wch: 5 }, { wch: 14 }, { wch: 20 }, { wch: 22 }, { wch: 24 },
+            { wch: 14 }, { wch: 12 }, { wch: 28 }, { wch: 16 }, { wch: 18 }, { wch: 16 }
+        ];
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Weekly Payment Sheet');
+        const endIso = `${weeklySheetData.endDate.getFullYear()}-${String(weeklySheetData.endDate.getMonth() + 1).padStart(2, '0')}-${String(weeklySheetData.endDate.getDate()).padStart(2, '0')}`;
+        XLSX.writeFile(wb, `Weekly_Payment_Sheet_${selectedWeekStart}_to_${endIso}.xlsx`);
+        toast.success('Weekly payment sheet exported!');
     };
 
     const handleExportPaymentLedger = () => {
@@ -1936,7 +2130,6 @@ const CarpenterManagement = () => {
                         onClick={async () => {
                             try {
                                 setIsRefreshingAll(true);
-                                setAlertsSectionClosed(false);
                                 const tasks = [fetchSiteAssignments(), fetchSystemProjects(), fetchAEList()];
                                 if (canAccessAdditionalRework) {
                                     tasks.push(dispatch(getCarpenterRecords()).unwrap());
@@ -1956,6 +2149,18 @@ const CarpenterManagement = () => {
                     >
                         <RefreshCw size={15} className={isRefreshingAll || loadingAssignments || carpenterLoading ? 'animate-spin' : ''} />
                     </button>
+
+                    {canViewAlerts && alertsSectionClosed && (visibleRecentLogs.length > 0 || (canCrudCarpenterHub && adjustments.filter(a => a.status === 'PENDING').length > 0)) && (
+                        <button
+                            type="button"
+                            onClick={handleReopenAlertsSection}
+                            title="Show closed alerts & pending requests"
+                            className="inline-flex items-center gap-1 px-2.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 rounded-lg text-xs font-black transition-colors flex-shrink-0"
+                        >
+                            <BellRing size={14} />
+                            <span>{visibleRecentLogs.length + (canCrudCarpenterHub ? adjustments.filter(a => a.status === 'PENDING').length : 0)}</span>
+                        </button>
+                    )}
 
                     {/* Financial Project Imports: Admin & Chief Executive Operator Only */}
                     {canCrudCarpenterHub && (
@@ -2568,7 +2773,7 @@ const CarpenterManagement = () => {
                                     </button>
                                     <button
                                         type="button"
-                                        onClick={() => setAlertsSectionClosed(true)}
+                                        onClick={handleCloseAlertsSection}
                                         className="p-1.5 text-slate-500 hover:text-rose-700 rounded-lg hover:bg-rose-50 transition-colors"
                                         title="Close Alerts Section"
                                     >
@@ -2901,17 +3106,25 @@ const CarpenterManagement = () => {
                                                 <td className="py-1.5 px-1 w-[80px]">
                                                     {(() => {
                                                         const displayCarp = linkedAssign?.carpenterName || item.carpenterName || '—';
-                                                        const hist = Array.isArray(linkedAssign?.carpentersHistory) ? linkedAssign.carpentersHistory : [];
-                                                        const prevCarp = hist.length > 0 ? hist[hist.length - 1]?.carpenterName : null;
+                                                        const { pastWithPaid } = getCarpenterTenurePayments(item, linkedAssign);
+                                                        const prevEntry = pastWithPaid.length > 0 ? pastWithPaid[pastWithPaid.length - 1] : null;
                                                         return (
                                                             <div className="w-[76px] space-y-0.5">
                                                                 <div className="flex items-center gap-1 font-black text-black text-[10px] leading-tight">
                                                                     <HardHat size={10} className="text-amber-600 flex-shrink-0" />
                                                                     <span className="break-words">{displayCarp}</span>
                                                                 </div>
-                                                                {prevCarp && (
-                                                                    <div className="text-[8.5px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-1 py-0.2 leading-tight truncate" title={`Previous carpenter: ${prevCarp}`}>
-                                                                        prev: {prevCarp}
+                                                                {prevEntry && (
+                                                                    <div
+                                                                        className="text-[8.5px] font-bold text-amber-900 bg-amber-50 border border-amber-200 rounded px-1 py-0.5 leading-tight break-words"
+                                                                        title={`Previous carpenter: ${prevEntry.carpenterName} • Paid: ${formatCurrency(prevEntry.paidAmount)}`}
+                                                                    >
+                                                                        prev: {prevEntry.carpenterName}
+                                                                        {canViewHubFinancials && (
+                                                                            <span className="block font-mono text-amber-800">
+                                                                                Paid: {formatCurrency(prevEntry.paidAmount)}
+                                                                            </span>
+                                                                        )}
                                                                     </div>
                                                                 )}
                                                             </div>
@@ -3308,11 +3521,13 @@ const CarpenterManagement = () => {
                         </div>
                     </div>
 
-                    {/* All / Request / Paid Sub-Tabs + Direct Pay */}
+                    {/* All / Recent Pay / Weekly Sheet / Request / Paid Sub-Tabs + Direct Pay */}
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border-2 border-slate-200 shadow-xs">
                         <div className="flex flex-wrap items-center gap-2">
                             {[
                                 { id: 'ALL', label: `Carpenter Ledger (${filteredCarpenterPaymentLedger.length})` },
+                                { id: 'RECENT_PAY', label: `Recent Pay (${recentPaidPayments.length})` },
+                                { id: 'WEEKLY_SHEET', label: `Weekly Sheet (${weeklySheetData.paymentCount})` },
                                 { id: 'REQUEST', label: `Request (${adjustments.filter(a => a.status === 'PENDING').length})` },
                                 { id: 'PAID', label: `Paid History (${adjustments.filter(a => a.status === 'APPROVED' || a.status === 'REJECTED').length})` }
                             ].map((sub) => (
@@ -3320,7 +3535,7 @@ const CarpenterManagement = () => {
                                     key={sub.id}
                                     type="button"
                                     onClick={() => setPaymentHistoryView(sub.id)}
-                                    className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all border-2 ${
+                                    className={`px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all border-2 ${
                                         paymentHistoryView === sub.id
                                             ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
                                             : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
@@ -3336,6 +3551,10 @@ const CarpenterManagement = () => {
                                 onClick={() => {
                                     if (paymentHistoryView === 'ALL') {
                                         handleExportPaymentLedger();
+                                    } else if (paymentHistoryView === 'WEEKLY_SHEET') {
+                                        handleExportWeeklyPaymentSheet();
+                                    } else if (paymentHistoryView === 'RECENT_PAY') {
+                                        handleExportAdjustmentsList(recentPaidPayments, 'Carpenter_Recent_Pay');
                                     } else {
                                         const list = adjustments.filter((a) => {
                                             if (paymentHistoryView === 'REQUEST') return a.status === 'PENDING';
@@ -3376,8 +3595,312 @@ const CarpenterManagement = () => {
                         </div>
                     </div>
 
+                    {/* RECENT PAY VIEW */}
+                    {paymentHistoryView === 'RECENT_PAY' && (
+                        <div className="bg-white rounded-2xl border-2 border-slate-300 shadow-sm overflow-hidden">
+                            <div className="px-4 py-3 bg-emerald-50/70 border-b-2 border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-slate-900">
+                                        Recent Payments Released
+                                    </h3>
+                                    <p className="text-[11px] text-slate-600 font-semibold">
+                                        Latest carpenter payouts sorted by payment date &amp; time
+                                    </p>
+                                </div>
+                                <div className="px-3 py-1.5 rounded-xl bg-white border-2 border-emerald-300 text-xs font-black text-emerald-900 font-mono">
+                                    Total ({recentPaidPayments.length}): {formatCurrency(recentPaidPayments.reduce((s, p) => s + (Number(p.amount) || 0), 0))}
+                                </div>
+                            </div>
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left border-collapse text-sm">
+                                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-800 uppercase tracking-wider text-xs font-black">
+                                        <tr>
+                                            <th className="py-2.5 px-4">#</th>
+                                            <th className="py-2.5 px-4">Paid Date &amp; Time</th>
+                                            <th className="py-2.5 px-4">Carpenter</th>
+                                            <th className="py-2.5 px-4">Client / Site</th>
+                                            <th className="py-2.5 px-4">AE</th>
+                                            <th className="py-2.5 px-4">Stage / Remarks</th>
+                                            <th className="py-2.5 px-4 text-center">Paid Through</th>
+                                            <th className="py-2.5 px-4">Paid By</th>
+                                            <th className="py-2.5 px-4 text-right">Amount (₹)</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-200">
+                                        {recentPaidPayments.length === 0 ? (
+                                            <tr>
+                                                <td colSpan={9} className="py-10 text-center text-xs font-bold text-slate-500">
+                                                    No recent payments recorded yet.
+                                                </td>
+                                            </tr>
+                                        ) : (
+                                            recentPaidPayments.map((p, idx) => (
+                                                <tr key={p.id} className="hover:bg-emerald-50/30">
+                                                    <td className="py-2.5 px-4 font-mono font-bold text-xs text-slate-500">{idx + 1}</td>
+                                                    <td className="py-2.5 px-4 text-xs font-mono font-bold text-slate-700 whitespace-nowrap">
+                                                        {p.paidAt ? new Date(p.paidAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'}
+                                                    </td>
+                                                    <td className="py-2.5 px-4 font-black text-slate-900">
+                                                        <div className="flex items-center gap-1.5">
+                                                            <HardHat size={13} className="text-amber-600 flex-shrink-0" />
+                                                            <span>{p.liveCarpenter}</span>
+                                                        </div>
+                                                    </td>
+                                                    <td className="py-2.5 px-4 text-xs font-bold text-slate-800">
+                                                        {p.carpenterRecord?.clientName} — {p.carpenterRecord?.siteName}
+                                                    </td>
+                                                    <td className="py-2.5 px-4">
+                                                        <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-black uppercase border ${getAEPillStyle(p.aeName)}`}>
+                                                            {p.aeName || '—'}
+                                                        </span>
+                                                    </td>
+                                                    <td className="py-2.5 px-4 text-xs text-slate-700 font-medium">
+                                                        {p.reason || '—'}
+                                                    </td>
+                                                    <td className="py-2.5 px-4 text-center">
+                                                        <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-300 text-slate-800 text-[10px] font-black uppercase whitespace-nowrap">
+                                                            {p.paymentMethod || '—'}
+                                                        </span>
+                                                    </td>
+                                                    <td className="py-2.5 px-4 text-xs font-semibold text-slate-600 whitespace-nowrap">
+                                                        {p.approvedBy || p.requestedBy || 'Admin/COO'}
+                                                    </td>
+                                                    <td className="py-2.5 px-4 text-right font-mono font-black text-emerald-700 whitespace-nowrap">
+                                                        {formatCurrency(p.amount)}
+                                                    </td>
+                                                </tr>
+                                            ))
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* WEEKLY PAYMENT SHEET VIEW */}
+                    {paymentHistoryView === 'WEEKLY_SHEET' && (
+                        <div className="space-y-4">
+                            {/* Week Selector & Summary Cards */}
+                            <div className="bg-white p-4 rounded-2xl border-2 border-slate-300 shadow-sm space-y-4">
+                                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                                    <div>
+                                        <h3 className="text-sm sm:text-base font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
+                                            <FileSpreadsheet size={18} className="text-emerald-700" />
+                                            <span>Weekly Payment Sheet</span>
+                                        </h3>
+                                        <p className="text-xs font-bold text-slate-600 mt-0.5">
+                                            Week: <span className="text-slate-900 font-black">
+                                                {weeklySheetData.startDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} — {weeklySheetData.endDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+                                            </span>
+                                        </p>
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                const d = new Date(weeklySheetData.startDate);
+                                                d.setDate(d.getDate() - 7);
+                                                setSelectedWeekStart(getMondayISO(d));
+                                            }}
+                                            className="inline-flex items-center gap-1 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-black"
+                                        >
+                                            <ChevronLeft size={14} />
+                                            <span>Prev Week</span>
+                                        </button>
+                                        <input
+                                            type="date"
+                                            value={selectedWeekStart}
+                                            onChange={(e) => {
+                                                if (e.target.value) setSelectedWeekStart(getMondayISO(e.target.value));
+                                            }}
+                                            className="px-3 py-1.5 bg-slate-50 border-2 border-slate-300 rounded-xl text-xs font-black text-slate-900 outline-none"
+                                            title="Pick any date in the week"
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={() => setSelectedWeekStart(getMondayISO(new Date()))}
+                                            className="px-3 py-2 bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 rounded-xl text-xs font-black"
+                                        >
+                                            This Week
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                const d = new Date(weeklySheetData.startDate);
+                                                d.setDate(d.getDate() + 7);
+                                                setSelectedWeekStart(getMondayISO(d));
+                                            }}
+                                            className="inline-flex items-center gap-1 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-black"
+                                        >
+                                            <span>Next Week</span>
+                                            <ChevronRight size={14} />
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                                    <div className="p-3.5 rounded-xl bg-emerald-50 border-2 border-emerald-200">
+                                        <span className="text-[10px] font-black uppercase text-emerald-900">Weekly Total Paid</span>
+                                        <div className="text-lg sm:text-xl font-mono font-black text-emerald-800 mt-1">
+                                            {formatCurrency(weeklySheetData.totalAmount)}
+                                        </div>
+                                        <span className="text-[10px] font-bold text-emerald-700">{weeklySheetData.paymentCount} payout(s)</span>
+                                    </div>
+                                    <div className="p-3.5 rounded-xl bg-amber-50 border-2 border-amber-200">
+                                        <span className="text-[10px] font-black uppercase text-amber-900">Carpenters Paid</span>
+                                        <div className="text-lg sm:text-xl font-mono font-black text-amber-800 mt-1">
+                                            {weeklySheetData.uniqueCarpenters}
+                                        </div>
+                                        <span className="text-[10px] font-bold text-amber-700">In selected week</span>
+                                    </div>
+                                    <div className="p-3.5 rounded-xl bg-slate-50 border-2 border-slate-200 col-span-2">
+                                        <span className="text-[10px] font-black uppercase text-slate-700">Payment Mode Breakdown</span>
+                                        <div className="flex flex-wrap gap-1.5 mt-1.5">
+                                            {Object.keys(weeklySheetData.modeMap).length === 0 ? (
+                                                <span className="text-xs font-bold text-slate-400">No payouts this week</span>
+                                            ) : (
+                                                Object.entries(weeklySheetData.modeMap).map(([mode, sum]) => (
+                                                    <span key={mode} className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-xs font-black text-slate-800 font-mono">
+                                                        {mode}: {formatCurrency(sum)}
+                                                    </span>
+                                                ))
+                                            )}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Carpenter-Wise Weekly Totals */}
+                            {weeklySheetData.carpenterSummaries.length > 0 && (
+                                <div className="bg-white rounded-2xl border-2 border-slate-300 shadow-sm overflow-hidden">
+                                    <div className="px-4 py-2.5 bg-amber-50/70 border-b border-slate-200">
+                                        <h4 className="text-xs font-black uppercase tracking-wider text-slate-900">
+                                            Carpenter-Wise Weekly Payout Summary
+                                        </h4>
+                                    </div>
+                                    <div className="overflow-x-auto">
+                                        <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                                            <thead className="bg-slate-50 border-b border-slate-200 text-slate-800 uppercase text-[11px] font-black">
+                                                <tr>
+                                                    <th className="py-2 px-4">#</th>
+                                                    <th className="py-2 px-4">Carpenter Name</th>
+                                                    <th className="py-2 px-4 text-center">Sites</th>
+                                                    <th className="py-2 px-4 text-center">Transactions</th>
+                                                    <th className="py-2 px-4 text-right">Weekly Paid (₹)</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-slate-200">
+                                                {weeklySheetData.carpenterSummaries.map((c, idx) => (
+                                                    <tr key={c.carpenterName} className="hover:bg-slate-50">
+                                                        <td className="py-2 px-4 font-mono text-xs text-slate-500 font-bold">{idx + 1}</td>
+                                                        <td className="py-2 px-4 font-black text-slate-900">{c.carpenterName}</td>
+                                                        <td className="py-2 px-4 text-center font-mono font-bold text-slate-700">{c.sitesCount}</td>
+                                                        <td className="py-2 px-4 text-center font-mono font-bold text-slate-700">{c.txCount}</td>
+                                                        <td className="py-2 px-4 text-right font-mono font-black text-emerald-800">{formatCurrency(c.totalPaid)}</td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Itemized Weekly Sheet */}
+                            <div className="bg-white rounded-2xl border-2 border-slate-300 shadow-sm overflow-hidden">
+                                <div className="px-4 py-3 bg-slate-100 border-b-2 border-slate-200 flex items-center justify-between">
+                                    <h4 className="text-xs sm:text-sm font-black uppercase tracking-wider text-slate-900">
+                                        Itemized Weekly Payment Sheet ({weeklySheetData.rows.length})
+                                    </h4>
+                                    <button
+                                        type="button"
+                                        onClick={handleExportWeeklyPaymentSheet}
+                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-[11px] font-black uppercase"
+                                    >
+                                        <Download size={13} />
+                                        <span>Export Weekly Sheet (.xlsx)</span>
+                                    </button>
+                                </div>
+                                <div className="overflow-x-auto">
+                                    <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                                        <thead className="bg-slate-50 border-b border-slate-200 text-slate-800 uppercase tracking-wider text-[11px] font-black">
+                                            <tr>
+                                                <th className="py-2.5 px-3">#</th>
+                                                <th className="py-2.5 px-3">Date</th>
+                                                <th className="py-2.5 px-3">Carpenter</th>
+                                                <th className="py-2.5 px-3">Client / Site</th>
+                                                <th className="py-2.5 px-3">AE</th>
+                                                <th className="py-2.5 px-3">Type</th>
+                                                <th className="py-2.5 px-3">Remarks / Stage</th>
+                                                <th className="py-2.5 px-3 text-center">Paid Through</th>
+                                                <th className="py-2.5 px-3">Paid By</th>
+                                                <th className="py-2.5 px-3 text-right">Amount Paid (₹)</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-slate-200">
+                                            {weeklySheetData.rows.length === 0 ? (
+                                                <tr>
+                                                    <td colSpan={10} className="py-10 text-center text-xs font-bold text-slate-500">
+                                                        No payments recorded in this week. Use Prev / Next Week or Release Payment.
+                                                    </td>
+                                                </tr>
+                                            ) : (
+                                                weeklySheetData.rows.map((p, idx) => (
+                                                    <tr key={p.id} className="hover:bg-amber-50/40">
+                                                        <td className="py-2 px-3 font-mono font-bold text-slate-500">{idx + 1}</td>
+                                                        <td className="py-2 px-3 font-mono font-bold text-slate-700 whitespace-nowrap">
+                                                            {p.paidAt ? new Date(p.paidAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}
+                                                        </td>
+                                                        <td className="py-2 px-3 font-black text-slate-900">{p.liveCarpenter}</td>
+                                                        <td className="py-2 px-3 font-bold text-slate-800">
+                                                            {p.carpenterRecord?.clientName} — {p.carpenterRecord?.siteName}
+                                                        </td>
+                                                        <td className="py-2 px-3">
+                                                            <span className={`inline-block px-1.5 py-0.5 rounded text-[9px] font-black uppercase border ${getAEPillStyle(p.aeName)}`}>
+                                                                {p.aeName || '—'}
+                                                            </span>
+                                                        </td>
+                                                        <td className="py-2 px-3">
+                                                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${p.type === 'ADDITIONAL' ? 'bg-emerald-100 text-emerald-900' : 'bg-blue-100 text-blue-900'}`}>
+                                                                {p.type === 'ADDITIONAL' ? 'Additional' : 'Payment'}
+                                                            </span>
+                                                        </td>
+                                                        <td className="py-2 px-3 text-slate-700">{p.reason || '—'}</td>
+                                                        <td className="py-2 px-3 text-center">
+                                                            <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-300 text-[10px] font-black uppercase whitespace-nowrap">
+                                                                {p.paymentMethod || '—'}
+                                                            </span>
+                                                        </td>
+                                                        <td className="py-2 px-3 text-xs text-slate-600 font-semibold whitespace-nowrap">
+                                                            {p.approvedBy || p.requestedBy || 'Admin/COO'}
+                                                        </td>
+                                                        <td className="py-2 px-3 text-right font-mono font-black text-emerald-800 whitespace-nowrap">
+                                                            {formatCurrency(p.amount)}
+                                                        </td>
+                                                    </tr>
+                                                ))
+                                            )}
+                                        </tbody>
+                                        {weeklySheetData.rows.length > 0 && (
+                                            <tfoot className="bg-emerald-50 border-t-2 border-emerald-300">
+                                                <tr>
+                                                    <td colSpan={9} className="py-2.5 px-3 text-right font-black uppercase text-xs text-emerald-950">
+                                                        Weekly Total Paid
+                                                    </td>
+                                                    <td className="py-2.5 px-3 text-right font-mono font-black text-sm text-emerald-900 whitespace-nowrap">
+                                                        {formatCurrency(weeklySheetData.totalAmount)}
+                                                    </td>
+                                                </tr>
+                                            </tfoot>
+                                        )}
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
                     {/* Requests & Paid Transactions Log (Only shown in REQUEST or PAID view, never stacked above Ledger) */}
-                    {paymentHistoryView !== 'ALL' && (
+                    {(paymentHistoryView === 'REQUEST' || paymentHistoryView === 'PAID') && (
                     <div className="bg-white rounded-2xl border-2 border-slate-300 shadow-sm overflow-hidden">
                         <div className="px-4 py-3 bg-slate-100 border-b-2 border-slate-200 flex items-center justify-between">
                             <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-slate-900">
@@ -3659,12 +4182,23 @@ const CarpenterManagement = () => {
                                                                     <span className="font-black text-black text-sm">
                                                                         {site.clientName || site.siteName}
                                                                     </span>
-                                                                    {site.prevCarpenter && (
-                                                                        <span className="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">
-                                                                            prev: {site.prevCarpenter}
+                                                                    {Array.isArray(site.pastCarpentersPaid) && site.pastCarpentersPaid.map((ph, pIdx) => (
+                                                                        <span
+                                                                            key={pIdx}
+                                                                            className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-900 bg-amber-50 border border-amber-300 rounded px-1.5 py-0.5"
+                                                                        >
+                                                                            <span>prev: {ph.carpenterName}</span>
+                                                                            <span className="font-mono font-black text-rose-700">
+                                                                                (Paid {formatCurrency(ph.paidAmount)})
+                                                                            </span>
                                                                         </span>
-                                                                    )}
+                                                                    ))}
                                                                 </div>
+                                                                {Array.isArray(site.pastCarpentersPaid) && site.pastCarpentersPaid.length > 0 && (
+                                                                    <div className="text-[10px] font-bold text-emerald-800 mt-0.5">
+                                                                        Paid to current ({carpenter.carpenterName}): <span className="font-mono font-black">{formatCurrency(site.currentCarpenterPaid)}</span>
+                                                                    </div>
+                                                                )}
                                                                 <div className="text-xs text-slate-600 flex items-center gap-1 mt-0.5">
                                                                     <MapPin size={12} className="text-slate-400 flex-shrink-0" />
                                                                     <span className="truncate max-w-xs">{site.siteAddress || site.siteName}</span>
@@ -4377,6 +4911,10 @@ const CarpenterManagement = () => {
                                         </div>
 
                                         {/* Carpenter Team & Transition Tracking (Handling Carpenters Coming and Going) */}
+                                        {(() => {
+                                            const linkedHubForTenure = findLinkedHubRecord(activeAssignmentDetails);
+                                            const { pastWithPaid, currentPaid } = getCarpenterTenurePayments(linkedHubForTenure, activeAssignmentDetails);
+                                            return (
                                         <div className="p-4 bg-gradient-to-r from-amber-50/90 to-orange-50/90 rounded-2xl border border-amber-200/90 space-y-3">
                                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                                                 <div className="flex items-center gap-2.5">
@@ -4385,8 +4923,13 @@ const CarpenterManagement = () => {
                                                     </div>
                                                     <div>
                                                         <span className="text-[10px] font-black uppercase text-amber-800 tracking-wider">Active Assigned Carpenter</span>
-                                                        <div className="flex items-center gap-2 mt-0.5">
+                                                        <div className="flex flex-wrap items-center gap-2 mt-0.5">
                                                             <span className="font-black text-slate-900 text-sm">{activeAssignmentDetails?.carpenterName}</span>
+                                                            {canViewHubFinancials && linkedHubForTenure && pastWithPaid.length > 0 && (
+                                                                <span className="inline-flex items-center gap-1 text-[11px] font-black font-mono text-emerald-900 bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded-lg">
+                                                                    Paid to current: {formatCurrency(currentPaid)}
+                                                                </span>
+                                                            )}
                                                             {activeAssignmentDetails?.carpenterPhone && (
                                                                 <a
                                                                     href={`tel:${activeAssignmentDetails.carpenterPhone}`}
@@ -4414,36 +4957,53 @@ const CarpenterManagement = () => {
                                                 )}
                                             </div>
 
-                                            {/* Previous carpenters history */}
-                                            {(() => {
-                                                const history = Array.isArray(activeAssignmentDetails?.carpentersHistory) ? activeAssignmentDetails.carpentersHistory : [];
-                                                const pastCarpenters = history.filter(h => h.endDate || h.status === 'RELIEVED' || h.status === 'INACTIVE');
-                                                if (pastCarpenters.length === 0) return null;
-
-                                                return (
-                                                    <div className="pt-2 border-t border-amber-200/60 space-y-1.5">
-                                                        <div className="flex items-center gap-1 text-[10px] font-black uppercase text-slate-600">
-                                                            <History size={12} className="text-amber-600" />
-                                                            <span>Carpenter Transition History ({pastCarpenters.length} past):</span>
-                                                        </div>
-                                                        <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
-                                                            {pastCarpenters.map((ph, phIdx) => (
-                                                                <div key={phIdx} className="bg-white/80 p-2.5 rounded-xl border border-amber-200/50 flex flex-col sm:flex-row sm:items-center justify-between text-xs gap-1">
-                                                                    <div>
-                                                                        <strong className="text-slate-800">{ph.carpenterName}</strong>
-                                                                        {ph.carpenterPhone && <span className="text-slate-500 ml-1">({ph.carpenterPhone})</span>}
-                                                                        {ph.reason && <span className="text-[11px] text-amber-800 italic ml-2">• Reason: {ph.reason}</span>}
+                                            {/* Previous carpenters history + paid breakdown */}
+                                            {pastWithPaid.length > 0 && (
+                                                <div className="pt-2 border-t border-amber-200/60 space-y-1.5">
+                                                    <div className="flex items-center gap-1 text-[10px] font-black uppercase text-slate-600">
+                                                        <History size={12} className="text-amber-600" />
+                                                        <span>Carpenter Transition History ({pastWithPaid.length} past):</span>
+                                                    </div>
+                                                    <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                                                        {pastWithPaid.map((ph, phIdx) => (
+                                                            <div key={phIdx} className="bg-white/90 p-2.5 rounded-xl border border-amber-200/70 space-y-1 text-xs">
+                                                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                                        <strong className="text-slate-900">{ph.carpenterName}</strong>
+                                                                        {ph.carpenterPhone && <span className="text-slate-500">({ph.carpenterPhone})</span>}
+                                                                        {canViewHubFinancials && linkedHubForTenure && (
+                                                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-50 border border-rose-300 text-rose-900 font-mono font-black text-[11px]">
+                                                                                Paid: {formatCurrency(ph.paidAmount)}
+                                                                            </span>
+                                                                        )}
+                                                                        {ph.progressAtHandover != null && (
+                                                                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                                                                                {ph.progressAtHandover}% at handover
+                                                                            </span>
+                                                                        )}
+                                                                        {ph.reason && <span className="text-[11px] text-amber-800 italic">• {ph.reason}</span>}
                                                                     </div>
-                                                                    <div className="text-[10px] text-slate-400 font-medium">
-                                                                        Relieved on: {ph.endDate ? new Date(ph.endDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Previous'}
+                                                                    <div className="text-[10px] text-slate-500 font-medium whitespace-nowrap">
+                                                                        Relieved: {ph.endDate ? new Date(ph.endDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Previous'}
                                                                     </div>
                                                                 </div>
-                                                            ))}
-                                                        </div>
+                                                                {canViewHubFinancials && Array.isArray(ph.tenurePayments) && ph.tenurePayments.length > 0 && (
+                                                                    <div className="flex flex-wrap gap-1 pt-1 border-t border-slate-100">
+                                                                        {ph.tenurePayments.map((tp, tIdx) => (
+                                                                            <span key={tIdx} className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-[10px] font-bold text-amber-950 font-mono">
+                                                                                {formatCurrency(tp.amount)}{tp.paymentMethod ? ` via ${tp.paymentMethod}` : ''} • {tp.createdAt ? new Date(tp.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : ''}
+                                                                            </span>
+                                                                        ))}
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                        ))}
                                                     </div>
-                                                );
-                                            })()}
+                                                </div>
+                                            )}
                                         </div>
+                                            );
+                                        })()}
 
                                         {/* Connected Carpenter Hub Financial Ledger: Visible to User 1 (Admin) & User 2 (Chief Executive Operator) only */}
                                         {canViewHubFinancials && (() => {
