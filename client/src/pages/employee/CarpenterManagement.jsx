@@ -978,6 +978,109 @@ const CarpenterManagement = () => {
         setAssignPage(1);
     }, [searchTerm, statusFilter, assignPageSize]);
 
+    const hubMetrics = useMemo(() => {
+        let totalWO = 0;
+        let totalLeo = 0;
+        let totalCS = 0;
+        let totalAdvance = 0;
+        let totalBalance = 0;
+        let onProcessCount = 0;
+
+        (carpenterRecords || []).forEach((r) => {
+            const wo = Number(r.workOrderValue) || 0;
+            const cs = Number(r.cookscapeRate) || 0;
+            const addWork = Number(r.additionalWorkPayment) || 0;
+            const rework = Number(r.reworkPayment) || 0;
+            const adv = Number(r.advance) || 0;
+            // Exact formulas:
+            // 1. Leo sir Rate is 0.09 (9%) of Work Order value as currency value
+            const leo = (r.leoSirRate != null && !isNaN(Number(r.leoSirRate)) && Number(r.leoSirRate) > 0)
+                ? Number(r.leoSirRate)
+                : (wo * 0.09);
+            // 2. Balance is Cookscape Rate + Additional Work Payment - Rework Payment - Advance
+            const bal = cs + addWork - rework - adv;
+
+            totalWO += wo;
+            totalLeo += leo;
+            totalCS += cs;
+            totalAdvance += adv;
+            totalBalance += bal;
+            if ((r.status || '').toLowerCase().includes('process')) {
+                onProcessCount++;
+            }
+        });
+
+        return {
+            totalWO,
+            totalLeo,
+            totalCS,
+            totalAdvance,
+            totalBalance,
+            totalCount: (carpenterRecords || []).length,
+            onProcessCount
+        };
+    }, [carpenterRecords]);
+
+    // Original AE colored pill styling from VoucherManagement
+    const getAEPillStyle = (aeName) => {
+        const lower = (aeName || '').toLowerCase().trim();
+        if (lower === 'balaji') return 'bg-orange-100 text-orange-950 border-orange-300';
+        if (lower === 'rajesh') return 'bg-purple-100 text-purple-950 border-purple-300';
+        if (lower === 'vijay') return 'bg-cyan-100 text-cyan-950 border-cyan-300';
+        if (lower === 'naveen') return 'bg-emerald-100 text-emerald-950 border-emerald-300';
+        if (lower === 'karthik') return 'bg-indigo-100 text-indigo-950 border-indigo-300';
+        if (lower === 'suresh') return 'bg-pink-100 text-pink-950 border-pink-300';
+        if (lower === 'sabarish') return 'bg-amber-100 text-amber-950 border-amber-300';
+        if (lower === 'prem') return 'bg-sky-100 text-sky-950 border-sky-300';
+        return 'bg-blue-100 text-blue-950 border-blue-300';
+    };
+
+    // Helper to find connected Carpenter Hub record for an assignment
+    const findLinkedHubRecord = (assignment) => {
+        if (!assignment) return null;
+        if (assignment.carpenterRecordId) {
+            const matchById = (carpenterRecords || []).find(r => r.id === assignment.carpenterRecordId);
+            if (matchById) return matchById;
+        }
+        const aName = (assignment.siteName || assignment.clientName || '').toLowerCase().trim();
+        const aCarpenter = (assignment.carpenterName || '').toLowerCase().trim();
+        const histNames = (Array.isArray(assignment.carpentersHistory) ? assignment.carpentersHistory : [])
+            .map(h => (h.carpenterName || '').toLowerCase().trim())
+            .filter(Boolean);
+        return (carpenterRecords || []).find(r => {
+            const rClient = (r.clientName || '').toLowerCase().trim();
+            const rSite = (r.siteName || '').toLowerCase().trim();
+            const rCarpenter = (r.carpenterName || '').toLowerCase().trim();
+            const nameMatch = aName && (rClient.includes(aName) || aName.includes(rClient) || rSite.includes(aName) || aName.includes(rSite));
+            const carpMatch = (aCarpenter && rCarpenter && (aCarpenter.includes(rCarpenter) || rCarpenter.includes(aCarpenter))) ||
+                (rCarpenter && histNames.some(hn => hn.includes(rCarpenter) || rCarpenter.includes(hn)));
+            return (nameMatch && carpMatch) || (nameMatch && !aCarpenter) || (carpMatch && !aName);
+        });
+    };
+
+    // Helper to find connected Assignment for a Carpenter Hub record
+    const findLinkedAssignment = (hubRecord) => {
+        if (!hubRecord) return null;
+        const matchById = (assignments || []).find(a => a.carpenterRecordId === hubRecord.id);
+        if (matchById) return matchById;
+
+        const rClient = (hubRecord.clientName || '').toLowerCase().trim();
+        const rSite = (hubRecord.siteName || '').toLowerCase().trim();
+        const rCarpenter = (hubRecord.carpenterName || '').toLowerCase().trim();
+
+        return (assignments || []).find(a => {
+            const aName = (a.siteName || a.clientName || '').toLowerCase().trim();
+            const aCarpenter = (a.carpenterName || '').toLowerCase().trim();
+            const histNames = (Array.isArray(a.carpentersHistory) ? a.carpentersHistory : [])
+                .map(h => (h.carpenterName || '').toLowerCase().trim())
+                .filter(Boolean);
+            const nameMatch = (rClient && aName.includes(rClient)) || (rSite && aName.includes(rSite)) || (aName && (rClient.includes(aName) || rSite.includes(aName)));
+            const carpMatch = (rCarpenter && aCarpenter && (rCarpenter.includes(aCarpenter) || aCarpenter.includes(rCarpenter))) ||
+                (rCarpenter && histNames.some(hn => hn.includes(rCarpenter) || rCarpenter.includes(hn)));
+            return (nameMatch && carpMatch) || (nameMatch && !rCarpenter) || (carpMatch && !rClient && !rSite);
+        });
+    };
+
     const paginateRows = (list, page, pageSize) => {
         const totalItems = list.length;
         if (pageSize === 'ALL') {
@@ -1105,109 +1208,6 @@ const CarpenterManagement = () => {
                 )}
             </div>
         );
-    };
-
-    const hubMetrics = useMemo(() => {
-        let totalWO = 0;
-        let totalLeo = 0;
-        let totalCS = 0;
-        let totalAdvance = 0;
-        let totalBalance = 0;
-        let onProcessCount = 0;
-
-        (carpenterRecords || []).forEach((r) => {
-            const wo = Number(r.workOrderValue) || 0;
-            const cs = Number(r.cookscapeRate) || 0;
-            const addWork = Number(r.additionalWorkPayment) || 0;
-            const rework = Number(r.reworkPayment) || 0;
-            const adv = Number(r.advance) || 0;
-            // Exact formulas:
-            // 1. Leo sir Rate is 0.09 (9%) of Work Order value as currency value
-            const leo = (r.leoSirRate != null && !isNaN(Number(r.leoSirRate)) && Number(r.leoSirRate) > 0)
-                ? Number(r.leoSirRate)
-                : (wo * 0.09);
-            // 2. Balance is Cookscape Rate + Additional Work Payment - Rework Payment - Advance
-            const bal = cs + addWork - rework - adv;
-
-            totalWO += wo;
-            totalLeo += leo;
-            totalCS += cs;
-            totalAdvance += adv;
-            totalBalance += bal;
-            if ((r.status || '').toLowerCase().includes('process')) {
-                onProcessCount++;
-            }
-        });
-
-        return {
-            totalWO,
-            totalLeo,
-            totalCS,
-            totalAdvance,
-            totalBalance,
-            totalCount: (carpenterRecords || []).length,
-            onProcessCount
-        };
-    }, [carpenterRecords]);
-
-    // Original AE colored pill styling from VoucherManagement
-    const getAEPillStyle = (aeName) => {
-        const lower = (aeName || '').toLowerCase().trim();
-        if (lower === 'balaji') return 'bg-orange-100 text-orange-950 border-orange-300';
-        if (lower === 'rajesh') return 'bg-purple-100 text-purple-950 border-purple-300';
-        if (lower === 'vijay') return 'bg-cyan-100 text-cyan-950 border-cyan-300';
-        if (lower === 'naveen') return 'bg-emerald-100 text-emerald-950 border-emerald-300';
-        if (lower === 'karthik') return 'bg-indigo-100 text-indigo-950 border-indigo-300';
-        if (lower === 'suresh') return 'bg-pink-100 text-pink-950 border-pink-300';
-        if (lower === 'sabarish') return 'bg-amber-100 text-amber-950 border-amber-300';
-        if (lower === 'prem') return 'bg-sky-100 text-sky-950 border-sky-300';
-        return 'bg-blue-100 text-blue-950 border-blue-300';
-    };
-
-    // Helper to find connected Carpenter Hub record for an assignment
-    const findLinkedHubRecord = (assignment) => {
-        if (!assignment) return null;
-        if (assignment.carpenterRecordId) {
-            const matchById = (carpenterRecords || []).find(r => r.id === assignment.carpenterRecordId);
-            if (matchById) return matchById;
-        }
-        const aName = (assignment.siteName || assignment.clientName || '').toLowerCase().trim();
-        const aCarpenter = (assignment.carpenterName || '').toLowerCase().trim();
-        const histNames = (Array.isArray(assignment.carpentersHistory) ? assignment.carpentersHistory : [])
-            .map(h => (h.carpenterName || '').toLowerCase().trim())
-            .filter(Boolean);
-        return (carpenterRecords || []).find(r => {
-            const rClient = (r.clientName || '').toLowerCase().trim();
-            const rSite = (r.siteName || '').toLowerCase().trim();
-            const rCarpenter = (r.carpenterName || '').toLowerCase().trim();
-            const nameMatch = aName && (rClient.includes(aName) || aName.includes(rClient) || rSite.includes(aName) || aName.includes(rSite));
-            const carpMatch = (aCarpenter && rCarpenter && (aCarpenter.includes(rCarpenter) || rCarpenter.includes(aCarpenter))) ||
-                (rCarpenter && histNames.some(hn => hn.includes(rCarpenter) || rCarpenter.includes(hn)));
-            return (nameMatch && carpMatch) || (nameMatch && !aCarpenter) || (carpMatch && !aName);
-        });
-    };
-
-    // Helper to find connected Assignment for a Carpenter Hub record
-    const findLinkedAssignment = (hubRecord) => {
-        if (!hubRecord) return null;
-        const matchById = (assignments || []).find(a => a.carpenterRecordId === hubRecord.id);
-        if (matchById) return matchById;
-
-        const rClient = (hubRecord.clientName || '').toLowerCase().trim();
-        const rSite = (hubRecord.siteName || '').toLowerCase().trim();
-        const rCarpenter = (hubRecord.carpenterName || '').toLowerCase().trim();
-
-        return (assignments || []).find(a => {
-            const aName = (a.siteName || a.clientName || '').toLowerCase().trim();
-            const aCarpenter = (a.carpenterName || '').toLowerCase().trim();
-            const histNames = (Array.isArray(a.carpentersHistory) ? a.carpentersHistory : [])
-                .map(h => (h.carpenterName || '').toLowerCase().trim())
-                .filter(Boolean);
-            const nameMatch = (rClient && aName.includes(rClient)) || (rSite && aName.includes(rSite)) || (aName && (rClient.includes(aName) || rSite.includes(aName)));
-            const carpMatch = (rCarpenter && aCarpenter && (rCarpenter.includes(aCarpenter) || aCarpenter.includes(rCarpenter))) ||
-                (rCarpenter && histNames.some(hn => hn.includes(rCarpenter) || rCarpenter.includes(hn)));
-            return (nameMatch && carpMatch) || (nameMatch && !rCarpenter) || (carpMatch && !rClient && !rSite);
-        });
     };
 
     const getCarpenterTenurePayments = (hubRecord, assignment) => {
