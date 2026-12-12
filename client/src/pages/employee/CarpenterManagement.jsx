@@ -3072,11 +3072,11 @@ const CarpenterManagement = () => {
                     {/* Carpenter Hub Table (Enlarged, Remarks and Date removed) */}
                     <div className="bg-white rounded-xl border-2 border-slate-300 shadow-md overflow-hidden">
                         <div className="overflow-x-auto">
-                            <table className="w-full text-left border-collapse text-[10.5px] xl:text-[11px]">
-                                <thead className="bg-slate-100 border-b-2 border-slate-300 text-slate-950 uppercase tracking-tight text-[9.5px] xl:text-[10px] font-black select-none">
+                            <table className="w-full text-left border-collapse text-xs">
+                                <thead className="bg-slate-100 border-b-2 border-slate-300 text-slate-950 uppercase tracking-wider text-[10px] font-black select-none">
                                     <tr>
                                         {canCrudCarpenterHub && (
-                                            <th className="py-2 px-1 w-6 text-center">
+                                            <th className="py-2.5 px-2.5 w-9 text-center align-middle">
                                                 <input
                                                     type="checkbox"
                                                     checked={filteredHubRecords.length > 0 && selectedHubIds.length === filteredHubRecords.length}
@@ -3086,14 +3086,14 @@ const CarpenterManagement = () => {
                                                 />
                                             </th>
                                         )}
-                                        <th className="py-2 px-0.5 w-5 text-center">#</th>
-                                        <th className="py-2 px-1 w-[62px]">AE</th>
-                                        <th className="py-2 px-1.5 w-[96px]">Client</th>
-                                        <th className="py-2 px-1 w-[92px]">Site</th>
-                                        <th className="py-2 px-1 w-[80px]">Carpenter</th>
-                                        <th className="py-2 px-2 xl:px-2.5 min-w-[100px]">Status</th>
-                                        <th className="py-2 px-2 xl:px-2.5 min-w-[112px]">Assigned Site</th>
-                                        <th className="py-2 pl-2 pr-2.5 text-right w-14">Act</th>
+                                        <th className="py-2.5 px-2 w-10 text-center align-middle">#</th>
+                                        <th className="py-2.5 px-2.5 w-[11%] min-w-[100px] align-middle">AE</th>
+                                        <th className="py-2.5 px-3 w-[17%] min-w-[150px] align-middle">Client</th>
+                                        <th className="py-2.5 px-3 w-[22%] min-w-[175px] align-middle">Site</th>
+                                        <th className="py-2.5 px-3 w-[14%] min-w-[125px] align-middle">Carpenter</th>
+                                        <th className="py-2.5 px-3 w-[15%] min-w-[145px] align-middle">Status</th>
+                                        <th className="py-2.5 px-3 w-[175px] align-middle">Assigned Site</th>
+                                        <th className="py-2.5 px-3 w-[76px] text-center align-middle">Act</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-200">
@@ -3109,89 +3109,87 @@ const CarpenterManagement = () => {
                                                     title="Site assigned without financial Hub entry yet"
                                                 >
                                                     {canCrudCarpenterHub && (
-                                                        <td className="py-1.5 px-1 text-center text-slate-400 text-[10.5px]">—</td>
+                                                        <td className="py-2.5 px-2.5 text-center align-middle text-slate-400 text-xs">—</td>
                                                     )}
-                                                    <td className="py-1.5 px-0.5 text-center text-slate-800 font-mono font-black text-[10.5px]">
+                                                    <td className="py-2.5 px-2 text-center align-middle text-slate-800 font-mono font-black text-xs">
                                                         {rowNum}
                                                     </td>
-                                                    <td className="py-1.5 px-1 w-[62px]">
-                                                        <div className="w-[58px]">
-                                                            <span className={`inline-block px-1 py-0.5 rounded text-[8.5px] font-black uppercase leading-tight break-words border ${getAEPillStyle(site.aeName)}`}>
-                                                                {site.aeName || '—'}
-                                                            </span>
-                                                        </div>
+                                                    <td className="py-2.5 px-2.5 align-middle">
+                                                        <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-black uppercase leading-snug border ${getAEPillStyle(site.aeName)}`}>
+                                                            {site.aeName || '—'}
+                                                        </span>
                                                     </td>
-                                                    <td className="py-1.5 px-1.5 w-[96px]">
-                                                        <div className="w-[92px] font-black text-black text-[10.5px] xl:text-[11px] leading-tight break-words">
+                                                    <td className="py-2.5 px-3 align-middle">
+                                                        <div className="font-black text-black text-xs leading-snug">
                                                             {site.clientName || site.siteName || '—'}
                                                         </div>
                                                     </td>
-                                                    <td className="py-1.5 px-1 w-[92px]">
-                                                        <div className="w-[88px] font-bold text-slate-800 text-[10px] leading-tight break-words">
+                                                    <td className="py-2.5 px-3 align-middle">
+                                                        <div className="font-bold text-slate-700 text-[11.5px] leading-snug">
                                                             {site.siteAddress || site.siteName || '—'}
                                                         </div>
                                                     </td>
-                                                    <td className="py-1.5 px-1 w-[80px]">
-                                                        <div className="w-[76px] flex items-center gap-1 font-black text-black text-[10px] leading-tight">
-                                                            <HardHat size={10} className="text-amber-600 flex-shrink-0" />
-                                                            <span className="break-words">{site.carpenterName || '—'}</span>
+                                                    <td className="py-2.5 px-3 align-middle">
+                                                        <div className="flex items-center gap-1.5 font-black text-black text-xs leading-snug">
+                                                            <HardHat size={12} className="text-amber-600 flex-shrink-0" />
+                                                            <span>{site.carpenterName || '—'}</span>
                                                         </div>
                                                     </td>
-                                                    <td className="py-1.5 px-2 xl:px-2.5 min-w-[100px]">
-                                                        <div className="space-y-1">
-                                                            <span className="inline-block px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase bg-blue-100 text-blue-950 border border-blue-400 whitespace-nowrap">
+                                                    <td className="py-2.5 px-3 align-middle">
+                                                        <div className="space-y-1.5 max-w-[155px]">
+                                                            <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-blue-100 text-blue-950 border border-blue-400 whitespace-nowrap">
                                                                 {site.status || 'IN_PROGRESS'}
                                                             </span>
-                                                            <div className="space-y-0.5">
-                                                                <div className="flex items-center justify-between text-[9px] font-mono font-black text-slate-800">
-                                                                    <span>{site.progressPercentage || 0}%</span>
-                                                                </div>
-                                                                <div className="w-full bg-slate-200 border border-slate-300/60 h-1.5 rounded-full overflow-hidden">
+                                                            <div className="flex items-center gap-2">
+                                                                <div className="flex-1 bg-slate-200 border border-slate-300/60 h-1.5 rounded-full overflow-hidden">
                                                                     <div
                                                                         className="h-full bg-[#39FF14] rounded-full shadow-[0_0_6px_rgba(57,255,20,0.55)]"
                                                                         style={{ width: `${site.progressPercentage || 0}%` }}
                                                                     />
                                                                 </div>
+                                                                <span className="text-[10px] font-mono font-black text-slate-800 shrink-0">
+                                                                    {site.progressPercentage || 0}%
+                                                                </span>
                                                             </div>
                                                         </div>
                                                     </td>
-                                                    <td className="py-1.5 px-2 xl:px-2.5 min-w-[112px]" onClick={(e) => e.stopPropagation()}>
-                                                        <div className="bg-blue-50/90 border border-blue-200 rounded-lg px-2 py-1.5 text-[10px] space-y-1">
+                                                    <td className="py-2.5 px-3 align-middle" onClick={(e) => e.stopPropagation()}>
+                                                        <div className="w-[156px] bg-blue-50/90 border border-blue-200 rounded-lg px-2 py-1.5 text-[10px] space-y-1">
                                                             <div className="flex items-center justify-between gap-1">
-                                                                <span className="text-[9px] font-black uppercase text-blue-950 flex items-center gap-1 whitespace-nowrap">
+                                                                <span className="text-[9.5px] font-black uppercase text-blue-950 flex items-center gap-1 whitespace-nowrap">
                                                                     <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse"></span>
                                                                     <span>Active</span>
                                                                 </span>
                                                             </div>
-                                                            <div className="flex items-center gap-0.5 pt-0.5 border-t border-blue-200/70">
+                                                            <div className="flex items-center gap-1 pt-1 border-t border-blue-200/70">
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => handleOpenDailyLogModal(site)}
-                                                                    className="flex-1 inline-flex items-center justify-center gap-0.5 px-1 py-0.5 bg-amber-600 hover:bg-amber-700 text-white rounded text-[9px] font-black uppercase whitespace-nowrap"
+                                                                    className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded text-[10px] font-black uppercase whitespace-nowrap"
                                                                 >
-                                                                    <Plus size={10} />
+                                                                    <Plus size={11} />
                                                                     <span>Log</span>
                                                                 </button>
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => handleOpenAssignModal(site)}
-                                                                    className="p-0.5 text-blue-800 hover:bg-blue-200/70 rounded"
+                                                                    className="p-1 text-blue-800 hover:bg-blue-200/70 rounded"
                                                                     title="Edit Site Assignment"
                                                                 >
-                                                                    <Pencil size={11} />
+                                                                    <Pencil size={12} />
                                                                 </button>
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => handleDeleteAssignment(site.id, site.clientName || site.siteName)}
-                                                                    className="p-0.5 text-rose-700 hover:bg-rose-100 rounded"
+                                                                    className="p-1 text-rose-700 hover:bg-rose-100 rounded"
                                                                     title="Delete Site Assignment"
                                                                 >
-                                                                    <Trash2 size={11} />
+                                                                    <Trash2 size={12} />
                                                                 </button>
                                                             </div>
                                                         </div>
                                                     </td>
-                                                    <td className="py-1.5 pl-2 pr-2.5 text-right" onClick={(e) => e.stopPropagation()}>
+                                                    <td className="py-2.5 px-3 text-center align-middle" onClick={(e) => e.stopPropagation()}>
                                                         <button
                                                             type="button"
                                                             onClick={() => {
@@ -3241,7 +3239,7 @@ const CarpenterManagement = () => {
                                             >
                                                 {canCrudCarpenterHub && (
                                                     <td
-                                                        className="py-1.5 px-1 text-center"
+                                                        className="py-2.5 px-2.5 text-center align-middle"
                                                         onClick={(e) => e.stopPropagation()}
                                                     >
                                                         <input
@@ -3252,44 +3250,42 @@ const CarpenterManagement = () => {
                                                         />
                                                     </td>
                                                 )}
-                                                <td className="py-1.5 px-0.5 text-center text-slate-800 font-mono font-black text-[10.5px]">
+                                                <td className="py-2.5 px-2 text-center align-middle text-slate-800 font-mono font-black text-xs">
                                                     {rowNum}
                                                 </td>
 
-                                                <td className="py-1.5 px-1 w-[62px]">
-                                                    <div className="w-[58px]">
-                                                        <span className={`inline-block px-1 py-0.5 rounded text-[8.5px] font-black uppercase leading-tight break-words border ${getAEPillStyle(item.aeName)}`}>
-                                                            {item.aeName || '—'}
-                                                        </span>
-                                                    </div>
+                                                <td className="py-2.5 px-2.5 align-middle">
+                                                    <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-black uppercase leading-snug border ${getAEPillStyle(item.aeName)}`}>
+                                                        {item.aeName || '—'}
+                                                    </span>
                                                 </td>
 
-                                                <td className="py-1.5 px-1.5 w-[96px]">
-                                                    <div className="w-[92px] font-black text-black text-[10.5px] xl:text-[11px] leading-tight break-words">
+                                                <td className="py-2.5 px-3 align-middle">
+                                                    <div className="font-black text-black text-xs leading-snug">
                                                         {item.clientName || '—'}
                                                     </div>
                                                 </td>
 
-                                                <td className="py-1.5 px-1 w-[92px]">
-                                                    <div className="w-[88px] font-bold text-slate-800 text-[10px] leading-tight break-words">
+                                                <td className="py-2.5 px-3 align-middle">
+                                                    <div className="font-bold text-slate-700 text-[11.5px] leading-snug">
                                                         {item.siteName || '—'}
                                                     </div>
                                                 </td>
 
-                                                <td className="py-1.5 px-1 w-[80px]">
+                                                <td className="py-2.5 px-3 align-middle">
                                                     {(() => {
                                                         const displayCarp = linkedAssign?.carpenterName || item.carpenterName || '—';
                                                         const { pastWithPaid } = getCarpenterTenurePayments(item, linkedAssign);
                                                         const prevEntry = pastWithPaid.length > 0 ? pastWithPaid[pastWithPaid.length - 1] : null;
                                                         return (
-                                                            <div className="w-[76px] space-y-0.5">
-                                                                <div className="flex items-center gap-1 font-black text-black text-[10px] leading-tight">
-                                                                    <HardHat size={10} className="text-amber-600 flex-shrink-0" />
-                                                                    <span className="break-words">{displayCarp}</span>
+                                                            <div className="space-y-1">
+                                                                <div className="flex items-center gap-1.5 font-black text-black text-xs leading-snug">
+                                                                    <HardHat size={12} className="text-amber-600 flex-shrink-0" />
+                                                                    <span>{displayCarp}</span>
                                                                 </div>
                                                                 {prevEntry && (
                                                                     <div
-                                                                        className="text-[8.5px] font-bold text-amber-900 bg-amber-50 border border-amber-200 rounded px-1 py-0.5 leading-tight break-words"
+                                                                        className="text-[9.5px] font-bold text-amber-900 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 leading-tight"
                                                                         title={`Previous carpenter: ${prevEntry.carpenterName} • Paid: ${formatCurrency(prevEntry.paidAmount)}`}
                                                                     >
                                                                         prev: {prevEntry.carpenterName}
@@ -3305,88 +3301,88 @@ const CarpenterManagement = () => {
                                                     })()}
                                                 </td>
 
-                                                <td className="py-1.5 px-2 xl:px-2.5 min-w-[100px]">
-                                                    <div className="space-y-1">
+                                                <td className="py-2.5 px-3 align-middle">
+                                                    <div className="space-y-1.5 max-w-[155px]">
                                                         {(() => {
                                                             const s = (item.status || 'Pending').trim();
                                                             const lower = s.toLowerCase();
                                                             if (lower.includes('snag')) {
                                                                 return (
-                                                                    <span className="inline-block px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase bg-amber-100 text-amber-950 border border-amber-400 whitespace-nowrap">
+                                                                    <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-amber-100 text-amber-950 border border-amber-400 whitespace-nowrap">
                                                                         Snag work
                                                                     </span>
                                                                 );
                                                             }
                                                             if (lower.includes('completed')) {
                                                                 return (
-                                                                    <span className="inline-block px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase bg-emerald-100 text-emerald-950 border border-emerald-400 whitespace-nowrap">
+                                                                    <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-emerald-100 text-emerald-950 border border-emerald-400 whitespace-nowrap">
                                                                         Completed
                                                                     </span>
                                                                 );
                                                             }
                                                             if (lower.includes('hold')) {
                                                                 return (
-                                                                    <span className="inline-block px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase bg-rose-100 text-rose-950 border border-rose-400 whitespace-nowrap">
+                                                                    <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-rose-100 text-rose-950 border border-rose-400 whitespace-nowrap">
                                                                         Hold
                                                                     </span>
                                                                 );
                                                             }
                                                             return (
-                                                                <span className="inline-block px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase bg-blue-100 text-blue-950 border border-blue-400 whitespace-nowrap">
+                                                                <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-blue-100 text-blue-950 border border-blue-400 whitespace-nowrap">
                                                                     {s}
                                                                 </span>
                                                             );
                                                         })()}
                                                         {linkedAssign && (
-                                                            <div className="space-y-0.5">
-                                                                <div className="flex items-center justify-between text-[9px] font-mono font-black text-slate-800">
-                                                                    <span>{linkedAssign.progressPercentage || 0}%</span>
-                                                                </div>
-                                                                <div className="w-full bg-slate-200 border border-slate-300/60 h-1.5 rounded-full overflow-hidden">
+                                                            <div className="flex items-center gap-2">
+                                                                <div className="flex-1 bg-slate-200 border border-slate-300/60 h-1.5 rounded-full overflow-hidden">
                                                                     <div
                                                                         className="h-full bg-[#39FF14] rounded-full shadow-[0_0_6px_rgba(57,255,20,0.55)]"
                                                                         style={{ width: `${linkedAssign.progressPercentage || 0}%` }}
                                                                     />
                                                                 </div>
+                                                                <span className="text-[10px] font-mono font-black text-slate-800 shrink-0">
+                                                                    {linkedAssign.progressPercentage || 0}%
+                                                                </span>
                                                             </div>
                                                         )}
                                                     </div>
                                                 </td>
 
-                                                <td className="py-1.5 px-2 xl:px-2.5 min-w-[112px]" onClick={(e) => e.stopPropagation()}>
+                                                <td className="py-2.5 px-3 align-middle" onClick={(e) => e.stopPropagation()}>
                                                     {linkedAssign ? (
-                                                        <div className="bg-blue-50/90 border border-blue-200 rounded-lg px-2 py-1.5 text-[10px] space-y-1">
+                                                        <div className="w-[156px] bg-blue-50/90 border border-blue-200 rounded-lg px-2 py-1.5 text-[10px] space-y-1">
                                                             <div className="flex items-center justify-between gap-1">
-                                                                <span className="text-[9px] font-black uppercase text-blue-950 flex items-center gap-1 whitespace-nowrap">
+                                                                <span className="text-[9.5px] font-black uppercase text-blue-950 flex items-center gap-1 whitespace-nowrap">
                                                                     <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse"></span>
                                                                     <span>Active</span>
                                                                 </span>
                                                             </div>
-                                                            <div className="flex items-center gap-0.5 pt-0.5 border-t border-blue-200/70">
+                                                            <div className="flex items-center gap-1 pt-1 border-t border-blue-200/70">
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => handleOpenDailyLogModal(linkedAssign)}
-                                                                    className="flex-1 inline-flex items-center justify-center gap-0.5 px-1 py-0.5 bg-amber-600 hover:bg-amber-700 text-white rounded text-[9px] font-black uppercase whitespace-nowrap"
+                                                                    className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded text-[10px] font-black uppercase whitespace-nowrap"
                                                                     title="Log Daily Work"
                                                                 >
-                                                                    <Plus size={10} />
+                                                                    <Plus size={11} />
                                                                     <span>Log</span>
                                                                 </button>
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => handleOpenAssignModal(linkedAssign)}
-                                                                    className="p-0.5 text-blue-800 hover:bg-blue-200/70 rounded"
+                                                                    className="p-1 text-blue-800 hover:bg-blue-200/70 rounded"
                                                                     title="Edit Site Assignment"
                                                                 >
-                                                                    <Pencil size={11} />
+                                                                    <Pencil size={12} />
                                                                 </button>
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => handleDeleteAssignment(linkedAssign.id, linkedAssign.clientName || linkedAssign.siteName)}
-                                                                    className="p-0.5 text-rose-700 hover:bg-rose-100 rounded"
+                                                                    className="p-1 text-rose-700 hover:bg-rose-100 rounded"
                                                                     title="Delete Site Assignment"
                                                                 >
-                                                                    <Trash2 size={11} />
+                                                                    <Trash2 size={12} />
                                                                 </button>
                                                             </div>
                                                         </div>
@@ -3410,7 +3406,7 @@ const CarpenterManagement = () => {
                                                                 });
                                                                 setShowAssignModal(true);
                                                             }}
-                                                            className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 rounded-md text-[10px] font-black transition-all whitespace-nowrap"
+                                                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 rounded-md text-[10.5px] font-black transition-all whitespace-nowrap"
                                                             title="Assign carpenter to site for this project"
                                                         >
                                                             <HardHat size={11} className="text-amber-700" />
@@ -3419,19 +3415,19 @@ const CarpenterManagement = () => {
                                                     )}
                                                 </td>
 
-                                                <td className="py-1.5 pl-2 pr-2.5 text-right" onClick={(e) => e.stopPropagation()}>
+                                                <td className="py-2.5 px-3 text-center align-middle" onClick={(e) => e.stopPropagation()}>
                                                     {canManage && (
-                                                        <div className="flex items-center justify-end gap-0.5">
+                                                        <div className="flex items-center justify-center gap-1">
                                                             <button
                                                                 type="button"
                                                                 onClick={(e) => {
                                                                     e.stopPropagation();
                                                                     handleOpenHubEdit(item);
                                                                 }}
-                                                                className="p-1 text-slate-700 hover:text-amber-700 hover:bg-amber-100 rounded-lg transition-colors"
-                                                                title="Edit Record"
+                                                                className="p-1.5 text-slate-700 hover:text-amber-700 hover:bg-amber-100 rounded-lg transition-colors"
+                                                                title="Edit Site"
                                                             >
-                                                                <Pencil size={13} />
+                                                                <Pencil size={14} />
                                                             </button>
                                                             <button
                                                                 type="button"
@@ -3439,10 +3435,10 @@ const CarpenterManagement = () => {
                                                                     e.stopPropagation();
                                                                     handleHubDelete(item.id);
                                                                 }}
-                                                                className="p-1 text-slate-700 hover:text-rose-700 hover:bg-rose-100 rounded-lg transition-colors"
-                                                                title="Delete Record"
+                                                                className="p-1.5 text-slate-700 hover:text-rose-700 hover:bg-rose-100 rounded-lg transition-colors"
+                                                                title="Delete Site"
                                                             >
-                                                                <Trash2 size={13} />
+                                                                <Trash2 size={14} />
                                                             </button>
                                                         </div>
                                                     )}
