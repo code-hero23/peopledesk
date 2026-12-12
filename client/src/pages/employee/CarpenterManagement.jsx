@@ -244,10 +244,6 @@ const CarpenterManagement = () => {
     const [hubSelectedStatus, setHubSelectedStatus] = useState('ALL');
     const [hubSelectedAE, setHubSelectedAE] = useState('ALL');
     const [isExportingHub, setIsExportingHub] = useState(false);
-    const [hubPage, setHubPage] = useState(1);
-    const [hubPageSize, setHubPageSize] = useState(15);
-    const [assignPage, setAssignPage] = useState(1);
-    const [assignPageSize, setAssignPageSize] = useState(15);
 
     // Modal: Add / Edit Carpenter Hub Record
     const [showHubModal, setShowHubModal] = useState(false);
@@ -332,6 +328,38 @@ const CarpenterManagement = () => {
     const authHeaders = useMemo(() => ({
         headers: { Authorization: `Bearer ${user?.token}` }
     }), [user?.token]);
+
+    // Close the topmost open modal when pressing Escape
+    useEffect(() => {
+        const handleEscClose = (e) => {
+            if (e.key !== 'Escape') return;
+            if (activeLightboxImg) { setActiveLightboxImg(null); return; }
+            if (showChangeCarpenterModal) { setShowChangeCarpenterModal(false); return; }
+            if (showDailyLogModal) { setShowDailyLogModal(false); return; }
+            if (showAdjustmentModal) { setShowAdjustmentModal(false); return; }
+            if (approvingAdjustment) { setApprovingAdjustment(null); return; }
+            if (showProjectSpendModal) { setShowProjectSpendModal(false); return; }
+            if (showHubModal) { setShowHubModal(false); return; }
+            if (showUploadProjectModal) { setShowUploadProjectModal(false); return; }
+            if (showRecordAdvanceModal) { setShowRecordAdvanceModal(false); return; }
+            if (showAssignModal) { setShowAssignModal(false); return; }
+            if (showDetailsModal) { setShowDetailsModal(false); }
+        };
+        window.addEventListener('keydown', handleEscClose);
+        return () => window.removeEventListener('keydown', handleEscClose);
+    }, [
+        activeLightboxImg,
+        showChangeCarpenterModal,
+        showDailyLogModal,
+        showAdjustmentModal,
+        approvingAdjustment,
+        showProjectSpendModal,
+        showHubModal,
+        showUploadProjectModal,
+        showRecordAdvanceModal,
+        showAssignModal,
+        showDetailsModal
+    ]);
 
     // =========================================================================
     // 3 USER PERSONAS PERMISSIONS
@@ -970,57 +998,6 @@ const CarpenterManagement = () => {
         });
     }, [carpenterRecords, hubSearchTerm, hubSelectedStatus, hubSelectedAE]);
 
-    useEffect(() => {
-        setHubPage(1);
-    }, [hubSearchTerm, hubSelectedStatus, hubSelectedAE, hubPageSize]);
-
-    useEffect(() => {
-        setAssignPage(1);
-    }, [searchTerm, statusFilter, assignPageSize]);
-
-    const hubMetrics = useMemo(() => {
-        let totalWO = 0;
-        let totalLeo = 0;
-        let totalCS = 0;
-        let totalAdvance = 0;
-        let totalBalance = 0;
-        let onProcessCount = 0;
-
-        (carpenterRecords || []).forEach((r) => {
-            const wo = Number(r.workOrderValue) || 0;
-            const cs = Number(r.cookscapeRate) || 0;
-            const addWork = Number(r.additionalWorkPayment) || 0;
-            const rework = Number(r.reworkPayment) || 0;
-            const adv = Number(r.advance) || 0;
-            // Exact formulas:
-            // 1. Leo sir Rate is 0.09 (9%) of Work Order value as currency value
-            const leo = (r.leoSirRate != null && !isNaN(Number(r.leoSirRate)) && Number(r.leoSirRate) > 0)
-                ? Number(r.leoSirRate)
-                : (wo * 0.09);
-            // 2. Balance is Cookscape Rate + Additional Work Payment - Rework Payment - Advance
-            const bal = cs + addWork - rework - adv;
-
-            totalWO += wo;
-            totalLeo += leo;
-            totalCS += cs;
-            totalAdvance += adv;
-            totalBalance += bal;
-            if ((r.status || '').toLowerCase().includes('process')) {
-                onProcessCount++;
-            }
-        });
-
-        return {
-            totalWO,
-            totalLeo,
-            totalCS,
-            totalAdvance,
-            totalBalance,
-            totalCount: (carpenterRecords || []).length,
-            onProcessCount
-        };
-    }, [carpenterRecords]);
-
     // Original AE colored pill styling from VoucherManagement
     const getAEPillStyle = (aeName) => {
         const lower = (aeName || '').toLowerCase().trim();
@@ -1081,24 +1058,6 @@ const CarpenterManagement = () => {
         });
     };
 
-    const paginateRows = (list, page, pageSize) => {
-        const totalItems = list.length;
-        if (pageSize === 'ALL') {
-            return { items: list, totalItems, totalPages: 1, currentPage: 1, startIdx: 0 };
-        }
-        const sizeNum = Math.max(1, Number(pageSize) || 15);
-        const totalPages = Math.max(1, Math.ceil(totalItems / sizeNum));
-        const currentPage = Math.min(Math.max(1, page), totalPages);
-        const startIdx = (currentPage - 1) * sizeNum;
-        return {
-            items: list.slice(startIdx, startIdx + sizeNum),
-            totalItems,
-            totalPages,
-            currentPage,
-            startIdx
-        };
-    };
-
     const unlinkedHubAssignments = useMemo(() => {
         return (assignments || [])
             .filter((a) => !findLinkedHubRecord(a))
@@ -1119,96 +1078,6 @@ const CarpenterManagement = () => {
             ...unlinkedHubAssignments.map((site) => ({ kind: 'UNLINKED', site }))
         ];
     }, [filteredHubRecords, unlinkedHubAssignments]);
-
-    const paginatedHubData = useMemo(
-        () => paginateRows(combinedHubItems, hubPage, hubPageSize),
-        [combinedHubItems, hubPage, hubPageSize]
-    );
-
-    const paginatedAssignmentsData = useMemo(
-        () => paginateRows(assignments || [], assignPage, assignPageSize),
-        [assignments, assignPage, assignPageSize]
-    );
-
-    const renderPaginationFooter = ({ currentPage, totalPages, totalItems, startIdx, itemsLength, pageSize, onPageChange, onPageSizeChange }) => {
-        if (totalItems === 0) return null;
-        const from = startIdx + 1;
-        const to = startIdx + itemsLength;
-        const pages = [];
-        for (let p = 1; p <= totalPages; p++) {
-            if (p === 1 || p === totalPages || Math.abs(p - currentPage) <= 1) {
-                pages.push(p);
-            } else if (pages[pages.length - 1] !== '...') {
-                pages.push('...');
-            }
-        }
-        return (
-            <div className="px-3 py-2.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex flex-wrap items-center gap-3 text-slate-700 font-bold">
-                    <span>
-                        Showing <strong className="text-slate-950 font-mono">{from}–{to}</strong> of <strong className="text-slate-950 font-mono">{totalItems}</strong>
-                    </span>
-                    <label className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-slate-600">
-                        <span>Rows:</span>
-                        <select
-                            value={pageSize}
-                            onChange={(e) => {
-                                const val = e.target.value;
-                                onPageSizeChange(val === 'ALL' ? 'ALL' : Number(val));
-                            }}
-                            className="px-2 py-1 bg-white border border-slate-300 rounded-lg text-xs font-black text-slate-900 outline-none cursor-pointer"
-                        >
-                            {[10, 15, 25, 50, 100].map((sz) => (
-                                <option key={sz} value={sz}>{sz}</option>
-                            ))}
-                            <option value="ALL">All</option>
-                        </select>
-                    </label>
-                </div>
-
-                {totalPages > 1 && (
-                    <div className="flex items-center gap-1">
-                        <button
-                            type="button"
-                            disabled={currentPage <= 1}
-                            onClick={() => onPageChange(currentPage - 1)}
-                            className="inline-flex items-center gap-0.5 px-2.5 py-1 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:pointer-events-none border border-slate-300 rounded-lg font-black text-slate-800 transition-colors"
-                        >
-                            <ChevronLeft size={13} />
-                            <span>Prev</span>
-                        </button>
-                        {pages.map((p, i) =>
-                            p === '...' ? (
-                                <span key={`dots-${i}`} className="px-1.5 text-slate-400 font-bold">…</span>
-                            ) : (
-                                <button
-                                    key={p}
-                                    type="button"
-                                    onClick={() => onPageChange(p)}
-                                    className={`min-w-[28px] h-7 px-2 rounded-lg font-mono font-black border transition-colors ${
-                                        p === currentPage
-                                            ? 'bg-amber-600 text-white border-amber-600 shadow-2xs'
-                                            : 'bg-white hover:bg-slate-100 text-slate-800 border-slate-300'
-                                    }`}
-                                >
-                                    {p}
-                                </button>
-                            )
-                        )}
-                        <button
-                            type="button"
-                            disabled={currentPage >= totalPages}
-                            onClick={() => onPageChange(currentPage + 1)}
-                            className="inline-flex items-center gap-0.5 px-2.5 py-1 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:pointer-events-none border border-slate-300 rounded-lg font-black text-slate-800 transition-colors"
-                        >
-                            <span>Next</span>
-                            <ChevronRight size={13} />
-                        </button>
-                    </div>
-                )}
-            </div>
-        );
-    };
 
     const getCarpenterTenurePayments = (hubRecord, assignment) => {
         const totalAdvance = Number(hubRecord?.advance) || 0;
@@ -2460,7 +2329,7 @@ const CarpenterManagement = () => {
                                     className="flex items-center gap-1.5 px-3.5 py-2 bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-700 hover:to-amber-600 text-white text-xs font-bold rounded-lg shadow-sm shadow-amber-500/20 transition-all whitespace-nowrap"
                                 >
                                     <Plus size={15} />
-                                    <span>Add Record</span>
+                                    <span>Add Site</span>
                                 </button>
                             </>
                         )
@@ -2658,8 +2527,8 @@ const CarpenterManagement = () => {
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-200">
-                                    {paginatedAssignmentsData.items.map((item, index) => {
-                                        const rowNum = paginatedAssignmentsData.startIdx + index + 1;
+                                    {(assignments || []).map((item, index) => {
+                                        const rowNum = index + 1;
                                         const projectName = item.clientName || item.siteName || 'Untitled Project';
                                         const progress = item.progressPercentage || 0;
                                         const progressColor = getProgressColor(progress);
@@ -2914,16 +2783,6 @@ const CarpenterManagement = () => {
                                 </div>
                             )}
                         </div>
-                        {renderPaginationFooter({
-                            currentPage: paginatedAssignmentsData.currentPage,
-                            totalPages: paginatedAssignmentsData.totalPages,
-                            totalItems: paginatedAssignmentsData.totalItems,
-                            startIdx: paginatedAssignmentsData.startIdx,
-                            itemsLength: paginatedAssignmentsData.items.length,
-                            pageSize: assignPageSize,
-                            onPageChange: setAssignPage,
-                            onPageSizeChange: setAssignPageSize
-                        })}
                     </div>
                 </div>
             )}
@@ -2933,64 +2792,6 @@ const CarpenterManagement = () => {
             {/* ========================================================= */}
             {activeTab === 'CARPENTER_HUB' && (
                 <div className="space-y-3">
-                    {/* Financial Metrics Cards (Matching Original Export Sheet) */}
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
-                        <div className="bg-white p-3 sm:p-3.5 rounded-xl border-2 border-slate-300 shadow-sm">
-                            <div className="flex items-center justify-between text-slate-700">
-                                <span className="text-xs font-black uppercase tracking-wider text-slate-800">Total Work Orders</span>
-                                <FileSpreadsheet size={18} className="text-blue-600" />
-                            </div>
-                            <div className="text-xl sm:text-2xl font-black text-black mt-2 font-mono">
-                                {formatCurrency(hubMetrics.totalWO)}
-                            </div>
-                            <span className="text-xs text-slate-700 font-bold mt-1 block">{hubMetrics.totalCount} Total Entries</span>
-                        </div>
-
-                        <div className="bg-white p-3 sm:p-3.5 rounded-xl border-2 border-slate-300 shadow-sm">
-                            <div className="flex items-center justify-between text-rose-800">
-                                <span className="text-xs font-black uppercase tracking-wider text-rose-900">Leo sir Rate (9%)</span>
-                                <TrendingUp size={18} className="text-rose-600" />
-                            </div>
-                            <div className="text-xl sm:text-2xl font-black text-rose-900 mt-2 font-mono">
-                                {formatCurrency(hubMetrics.totalLeo)}
-                            </div>
-                            <span className="text-xs text-slate-700 font-bold mt-1 block">9% Labour Benchmark</span>
-                        </div>
-
-                        <div className="bg-white p-3 sm:p-3.5 rounded-xl border-2 border-slate-300 shadow-sm">
-                            <div className="flex items-center justify-between text-teal-800">
-                                <span className="text-xs font-black uppercase tracking-wider text-teal-950">Cookscape Rate</span>
-                                <IndianRupee size={18} className="text-teal-700" />
-                            </div>
-                            <div className="text-xl sm:text-2xl font-black text-teal-950 mt-2 font-mono">
-                                {formatCurrency(hubMetrics.totalCS)}
-                            </div>
-                            <span className="text-xs text-slate-700 font-bold mt-1 block">Contractor rate base</span>
-                        </div>
-
-                        <div className="bg-white p-3 sm:p-3.5 rounded-xl border-2 border-slate-300 shadow-sm">
-                            <div className="flex items-center justify-between text-emerald-800">
-                                <span className="text-xs font-black uppercase tracking-wider text-emerald-950">Advance Paid</span>
-                                <Wallet size={18} className="text-emerald-700" />
-                            </div>
-                            <div className="text-xl sm:text-2xl font-black text-emerald-950 mt-2 font-mono">
-                                {formatCurrency(hubMetrics.totalAdvance)}
-                            </div>
-                            <span className="text-xs text-slate-700 font-bold mt-1 block">Disbursed to carpenters</span>
-                        </div>
-
-                        <div className="bg-white p-3 sm:p-3.5 rounded-xl border-2 border-slate-300 shadow-sm col-span-2 sm:col-span-1">
-                            <div className="flex items-center justify-between text-rose-800">
-                                <span className="text-xs font-black uppercase tracking-wider text-rose-950">Balance Payable</span>
-                                <AlertCircle size={18} className="text-rose-600" />
-                            </div>
-                            <div className="text-xl sm:text-2xl font-black text-rose-900 mt-2 font-mono">
-                                {formatCurrency(hubMetrics.totalBalance)}
-                            </div>
-                            <span className="text-xs text-slate-700 font-bold mt-1 block">Cookscape - Advance</span>
-                        </div>
-                    </div>
-
                     {/* Conditional Alerts Banner (Above Search Bar) */}
                     {canViewAlerts && !alertsSectionClosed && (visibleRecentLogs.length > 0 || (canCrudCarpenterHub && adjustments.filter(a => a.status === 'PENDING').length > 0)) && (
                         <div className="bg-white p-4 sm:p-5 rounded-2xl border-2 border-slate-300 shadow-sm space-y-3">
@@ -3301,8 +3102,8 @@ const CarpenterManagement = () => {
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-200">
-                                    {paginatedHubData.items.map((entry, index) => {
-                                        const rowNum = paginatedHubData.startIdx + index + 1;
+                                    {combinedHubItems.map((entry, index) => {
+                                        const rowNum = index + 1;
                                         if (entry.kind === 'UNLINKED') {
                                             const site = entry.site;
                                             return (
@@ -3700,21 +3501,11 @@ const CarpenterManagement = () => {
                                     <Wallet size={36} className="mx-auto mb-2 opacity-30 text-amber-600" />
                                     <p className="font-bold text-slate-700">No Carpenter Hub Records Found</p>
                                     <p className="text-xs text-slate-400 mt-1">
-                                        Click "+ Add Record" to log work orders and payment advances.
+                                        Click "+ Add Site" to log work orders and payment advances.
                                     </p>
                                 </div>
                             )}
                         </div>
-                        {renderPaginationFooter({
-                            currentPage: paginatedHubData.currentPage,
-                            totalPages: paginatedHubData.totalPages,
-                            totalItems: paginatedHubData.totalItems,
-                            startIdx: paginatedHubData.startIdx,
-                            itemsLength: paginatedHubData.items.length,
-                            pageSize: hubPageSize,
-                            onPageChange: setHubPage,
-                            onPageSizeChange: setHubPageSize
-                        })}
                     </div>
                 </div>
             )}
@@ -6327,7 +6118,7 @@ const CarpenterManagement = () => {
                                     </div>
                                     <div>
                                         <h3 className="font-black text-base sm:text-lg">
-                                            {editingHubRecord ? 'Edit Carpenter Record' : 'Add Carpenter Hub Record'}
+                                            {editingHubRecord ? 'Edit Site' : 'Add Site'}
                                         </h3>
                                         <p className="text-xs text-amber-100">Work order, rates & advances ledger</p>
                                     </div>
