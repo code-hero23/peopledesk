@@ -1008,7 +1008,7 @@ const getStats = async (req, res) => {
 // @access  Private (Admin, Chief Executive Operator)
 const importProjectDetails = async (req, res) => {
     if (!canManageFinancials(req.user)) {
-        return res.status(403).json({ message: 'Not authorized to import project financials. Available to Admin and Chief Executive Operator only.' });
+        return res.status(403).json({ message: 'Not authorized to import project financials. Available to Admin and Chief Operational Officer only.' });
     }
     await ensureTables();
     try {
@@ -1224,7 +1224,7 @@ const importProjectDetails = async (req, res) => {
 // @access  Private (Admin, Chief Executive Operator)
 const syncSystemProjects = async (req, res) => {
     if (!canManageFinancials(req.user)) {
-        return res.status(403).json({ message: 'Not authorized to sync project financials. Available to Admin and Chief Executive Operator only.' });
+        return res.status(403).json({ message: 'Not authorized to sync project financials. Available to Admin and Chief Operational Officer only.' });
     }
     await ensureTables();
     try {
@@ -1303,7 +1303,7 @@ const syncSystemProjects = async (req, res) => {
 // @access  Private (Admin, Chief Executive Operator only)
 const clearAllData = async (req, res) => {
     if (!canManageFinancials(req.user)) {
-        return res.status(403).json({ message: 'Not authorized to clear data. Available to Admin and Chief Executive Operator only.' });
+        return res.status(403).json({ message: 'Not authorized to clear data. Available to Admin and Chief Operational Officer only.' });
     }
     try {
         const { clearCarpenterData } = require('../../scripts/clearCarpenterData');
@@ -1320,7 +1320,7 @@ const clearAllData = async (req, res) => {
 // @access  Private (Admin, Chief Executive Operator only)
 const seedSheetData = async (req, res) => {
     if (!canManageFinancials(req.user)) {
-        return res.status(403).json({ message: 'Not authorized to seed data. Available to Admin and Chief Executive Operator only.' });
+        return res.status(403).json({ message: 'Not authorized to seed data. Available to Admin and Chief Operational Officer only.' });
     }
     try {
         const { seedExactSheetData } = require('../../scripts/seedCarpenterSheetData');

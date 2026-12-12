@@ -2363,7 +2363,7 @@ const CarpenterManagement = () => {
                         <div className="flex items-center gap-2 flex-wrap">
                             <h1 className="text-lg sm:text-xl font-black text-black tracking-tight whitespace-nowrap">Carpenter Manager</h1>
                             <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-100 text-amber-950 border border-amber-300 whitespace-nowrap">
-                                {isAdmin ? 'Admin' : isChiefExecutive ? 'Chief Executive Operator' : 'Vendor Management'}
+                                {isAdmin ? 'Admin' : isChiefExecutive ? 'Chief Operational Officer' : 'Vendor Management'}
                             </span>
                         </div>
                         <p className="text-xs text-slate-600 font-semibold truncate">
@@ -2521,7 +2521,7 @@ const CarpenterManagement = () => {
                         }`}
                     >
                         <Wallet size={15} />
-                        <span>Carpenter Hub</span>
+                        <span>On Going Site</span>
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
                             activeTab === 'CARPENTER_HUB' ? 'bg-amber-700/60 text-white' : 'bg-slate-200 text-slate-900'
                         }`}>
@@ -2541,7 +2541,7 @@ const CarpenterManagement = () => {
                         }`}
                     >
                         <Receipt size={15} />
-                        <span>Payment History</span>
+                        <span>Payment Details</span>
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
                             activeTab === 'CARPENTER_PAYMENTS' ? 'bg-amber-700/60 text-white' : 'bg-slate-200 text-slate-900'
                         }`}>
@@ -3167,7 +3167,7 @@ const CarpenterManagement = () => {
                                             }}
                                             className="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-black uppercase shadow-xs"
                                         >
-                                            Review All in Payment History
+                                            Review All in Payment Details
                                         </button>
                                     </div>
                                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
