@@ -3091,11 +3091,6 @@ const CarpenterManagement = () => {
                                         <th className="py-2 px-1.5 w-[96px]">Client</th>
                                         <th className="py-2 px-1 w-[92px]">Site</th>
                                         <th className="py-2 px-1 w-[80px]">Carpenter</th>
-                                        <th className="py-2 px-2 xl:px-2.5 text-right bg-rose-100/80 text-rose-950 border-l border-rose-300 font-black whitespace-nowrap">WO Value</th>
-                                        <th className="py-2 px-2 xl:px-2.5 text-right bg-rose-100/80 text-rose-950 font-black whitespace-nowrap">Leo (9%)</th>
-                                        <th className="py-2 px-2 xl:px-2.5 text-right bg-rose-100/80 text-rose-950 font-black whitespace-nowrap">CS Rate</th>
-                                        <th className="py-2 px-2 xl:px-2.5 text-right bg-rose-100/80 text-rose-950 font-black whitespace-nowrap">Advance</th>
-                                        <th className="py-2 px-2 xl:px-2.5 text-right bg-rose-100/80 text-rose-950 border-r border-rose-300 font-black whitespace-nowrap">Balance</th>
                                         <th className="py-2 px-2 xl:px-2.5 min-w-[100px]">Status</th>
                                         <th className="py-2 px-2 xl:px-2.5 min-w-[112px]">Assigned Site</th>
                                         <th className="py-2 pl-2 pr-2.5 text-right w-14">Act</th>
@@ -3141,35 +3136,6 @@ const CarpenterManagement = () => {
                                                             <HardHat size={10} className="text-amber-600 flex-shrink-0" />
                                                             <span className="break-words">{site.carpenterName || '—'}</span>
                                                         </div>
-                                                    </td>
-                                                    <td colSpan={5} className="py-1.5 px-2 xl:px-2.5 text-center bg-rose-50/30 border-x border-rose-200" onClick={(e) => e.stopPropagation()}>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => {
-                                                                setEditingHubRecord(null);
-                                                                setPendingLinkAssignmentId(site.id);
-                                                                setIsCustomHubAE(false);
-                                                                setHubFormData({
-                                                                    aeName: site.aeName || '',
-                                                                    clientName: site.clientName || site.siteName || '',
-                                                                    siteName: site.siteAddress || site.siteName || '',
-                                                                    carpenterName: site.carpenterName || '',
-                                                                    workOrderValue: '',
-                                                                    leoSirRate: '',
-                                                                    cookscapeRate: '',
-                                                                    additionalWorkPayment: '',
-                                                                    reworkPayment: '',
-                                                                    advance: '',
-                                                                    remarks: '',
-                                                                    status: 'On process-90%'
-                                                                });
-                                                                setShowHubModal(true);
-                                                            }}
-                                                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-black shadow-xs transition-colors whitespace-nowrap"
-                                                        >
-                                                            <Plus size={11} />
-                                                            <span>Add to Hub</span>
-                                                        </button>
                                                     </td>
                                                     <td className="py-1.5 px-2 xl:px-2.5 min-w-[100px]">
                                                         <div className="space-y-1">
@@ -3225,24 +3191,41 @@ const CarpenterManagement = () => {
                                                             </div>
                                                         </div>
                                                     </td>
-                                                    <td className="py-1.5 pl-2 pr-2.5 text-right text-slate-400 text-[10.5px]">—</td>
+                                                    <td className="py-1.5 pl-2 pr-2.5 text-right" onClick={(e) => e.stopPropagation()}>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setEditingHubRecord(null);
+                                                                setPendingLinkAssignmentId(site.id);
+                                                                setIsCustomHubAE(false);
+                                                                setHubFormData({
+                                                                    aeName: site.aeName || '',
+                                                                    clientName: site.clientName || site.siteName || '',
+                                                                    siteName: site.siteAddress || site.siteName || '',
+                                                                    carpenterName: site.carpenterName || '',
+                                                                    workOrderValue: '',
+                                                                    leoSirRate: '',
+                                                                    cookscapeRate: '',
+                                                                    additionalWorkPayment: '',
+                                                                    reworkPayment: '',
+                                                                    advance: '',
+                                                                    remarks: '',
+                                                                    status: 'On process-90%'
+                                                                });
+                                                                setShowHubModal(true);
+                                                            }}
+                                                            className="inline-flex items-center gap-1 px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-black shadow-xs transition-colors whitespace-nowrap"
+                                                            title="Add financial Hub details for this site"
+                                                        >
+                                                            <Plus size={10} />
+                                                            <span>Add to Hub</span>
+                                                        </button>
+                                                    </td>
                                                 </tr>
                                             );
                                         }
                                         const item = entry.item;
                                         const linkedAssign = findLinkedAssignment(item);
-                                        const woVal = Number(item.workOrderValue) || 0;
-                                        // Exact formulas:
-                                        // 1. Leo sir Rate is 0.09 (9%) of Work Order value as currency value
-                                        const leoVal = (item.leoSirRate != null && !isNaN(Number(item.leoSirRate)) && Number(item.leoSirRate) > 0)
-                                            ? Number(item.leoSirRate)
-                                            : (woVal * 0.09);
-                                        const csVal = Number(item.cookscapeRate) || 0;
-                                        const addWorkVal = Number(item.additionalWorkPayment) || 0;
-                                        const reworkVal = Number(item.reworkPayment) || 0;
-                                        const advVal = Number(item.advance) || 0;
-                                        // 2. Balance is Cookscape Rate + Additional Work - Rework - Advance
-                                        const balVal = csVal + addWorkVal - reworkVal - advVal;
                                         return (
                                             <tr
                                                 key={item.id}
@@ -3320,32 +3303,6 @@ const CarpenterManagement = () => {
                                                             </div>
                                                         );
                                                     })()}
-                                                </td>
-
-                                                <td className="py-1.5 px-2 xl:px-2.5 text-right font-mono font-black text-[11px] xl:text-xs text-black bg-rose-50/40 border-l border-rose-200 whitespace-nowrap">
-                                                    {formatCurrency(woVal)}
-                                                </td>
-
-                                                <td className="py-1.5 px-2 xl:px-2.5 text-right font-mono font-black text-[11px] xl:text-xs text-rose-900 bg-rose-50/40 whitespace-nowrap" title={`0.09 of ${formatCurrency(woVal)}`}>
-                                                    {formatCurrency(leoVal)}
-                                                </td>
-
-                                                <td className="py-1.5 px-2 xl:px-2.5 text-right font-mono font-black text-[11px] xl:text-xs text-teal-950 bg-rose-50/40 whitespace-nowrap">
-                                                    {formatCurrency(csVal)}
-                                                </td>
-
-                                                <td className="py-1.5 px-2 xl:px-2.5 text-right font-mono font-black text-[11px] xl:text-xs text-blue-950 bg-rose-50/40 whitespace-nowrap">
-                                                    {formatCurrency(advVal)}
-                                                </td>
-
-                                                <td className="py-1.5 px-2 xl:px-2.5 text-right font-mono font-black text-[11px] xl:text-xs bg-rose-50/40 border-r border-rose-200 whitespace-nowrap">
-                                                    <span className={`inline-block px-1.5 py-0.5 rounded font-mono whitespace-nowrap ${
-                                                        balVal < 0
-                                                            ? 'text-rose-900 bg-rose-100 border border-rose-400 font-black'
-                                                            : 'text-emerald-950 bg-emerald-100 border border-emerald-400 font-black'
-                                                    }`}>
-                                                        {formatCurrency(balVal)}
-                                                    </span>
                                                 </td>
 
                                                 <td className="py-1.5 px-2 xl:px-2.5 min-w-[100px]">
