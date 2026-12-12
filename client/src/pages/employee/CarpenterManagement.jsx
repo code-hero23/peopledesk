@@ -57,7 +57,7 @@ import {
     reset as resetCarpenter
 } from '../../features/carpenter/carpenterSlice';
 
-const STATUS_OPTIONS = [
+const STATUS_OPTIONS = [ 
     { value: 'ALL', label: 'All Projects' },
     { value: 'IN_PROGRESS', label: 'In Progress' },
     { value: 'ASSIGNED', label: 'Assigned' },
@@ -244,6 +244,10 @@ const CarpenterManagement = () => {
     const [hubSelectedStatus, setHubSelectedStatus] = useState('ALL');
     const [hubSelectedAE, setHubSelectedAE] = useState('ALL');
     const [isExportingHub, setIsExportingHub] = useState(false);
+    const [hubPage, setHubPage] = useState(1);
+    const [hubPageSize, setHubPageSize] = useState(15);
+    const [assignPage, setAssignPage] = useState(1);
+    const [assignPageSize, setAssignPageSize] = useState(15);
 
     // Modal: Add / Edit Carpenter Hub Record
     const [showHubModal, setShowHubModal] = useState(false);
@@ -965,6 +969,143 @@ const CarpenterManagement = () => {
             return matchesSearch && matchesStatus && matchesAE;
         });
     }, [carpenterRecords, hubSearchTerm, hubSelectedStatus, hubSelectedAE]);
+
+    useEffect(() => {
+        setHubPage(1);
+    }, [hubSearchTerm, hubSelectedStatus, hubSelectedAE, hubPageSize]);
+
+    useEffect(() => {
+        setAssignPage(1);
+    }, [searchTerm, statusFilter, assignPageSize]);
+
+    const paginateRows = (list, page, pageSize) => {
+        const totalItems = list.length;
+        if (pageSize === 'ALL') {
+            return { items: list, totalItems, totalPages: 1, currentPage: 1, startIdx: 0 };
+        }
+        const sizeNum = Math.max(1, Number(pageSize) || 15);
+        const totalPages = Math.max(1, Math.ceil(totalItems / sizeNum));
+        const currentPage = Math.min(Math.max(1, page), totalPages);
+        const startIdx = (currentPage - 1) * sizeNum;
+        return {
+            items: list.slice(startIdx, startIdx + sizeNum),
+            totalItems,
+            totalPages,
+            currentPage,
+            startIdx
+        };
+    };
+
+    const unlinkedHubAssignments = useMemo(() => {
+        return (assignments || [])
+            .filter((a) => !findLinkedHubRecord(a))
+            .filter((a) => {
+                if (hubSelectedAE !== 'ALL' && (a.aeName || '').toLowerCase() !== hubSelectedAE.toLowerCase()) return false;
+                if (hubSearchTerm.trim()) {
+                    const q = hubSearchTerm.trim().toLowerCase();
+                    const txt = `${a.aeName || ''} ${a.clientName || ''} ${a.siteName || ''} ${a.siteAddress || ''} ${a.carpenterName || ''}`.toLowerCase();
+                    if (!txt.includes(q)) return false;
+                }
+                return true;
+            });
+    }, [assignments, carpenterRecords, hubSelectedAE, hubSearchTerm]);
+
+    const combinedHubItems = useMemo(() => {
+        return [
+            ...filteredHubRecords.map((item) => ({ kind: 'HUB', item })),
+            ...unlinkedHubAssignments.map((site) => ({ kind: 'UNLINKED', site }))
+        ];
+    }, [filteredHubRecords, unlinkedHubAssignments]);
+
+    const paginatedHubData = useMemo(
+        () => paginateRows(combinedHubItems, hubPage, hubPageSize),
+        [combinedHubItems, hubPage, hubPageSize]
+    );
+
+    const paginatedAssignmentsData = useMemo(
+        () => paginateRows(assignments || [], assignPage, assignPageSize),
+        [assignments, assignPage, assignPageSize]
+    );
+
+    const renderPaginationFooter = ({ currentPage, totalPages, totalItems, startIdx, itemsLength, pageSize, onPageChange, onPageSizeChange }) => {
+        if (totalItems === 0) return null;
+        const from = startIdx + 1;
+        const to = startIdx + itemsLength;
+        const pages = [];
+        for (let p = 1; p <= totalPages; p++) {
+            if (p === 1 || p === totalPages || Math.abs(p - currentPage) <= 1) {
+                pages.push(p);
+            } else if (pages[pages.length - 1] !== '...') {
+                pages.push('...');
+            }
+        }
+        return (
+            <div className="px-3 py-2.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-3 text-slate-700 font-bold">
+                    <span>
+                        Showing <strong className="text-slate-950 font-mono">{from}–{to}</strong> of <strong className="text-slate-950 font-mono">{totalItems}</strong>
+                    </span>
+                    <label className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-slate-600">
+                        <span>Rows:</span>
+                        <select
+                            value={pageSize}
+                            onChange={(e) => {
+                                const val = e.target.value;
+                                onPageSizeChange(val === 'ALL' ? 'ALL' : Number(val));
+                            }}
+                            className="px-2 py-1 bg-white border border-slate-300 rounded-lg text-xs font-black text-slate-900 outline-none cursor-pointer"
+                        >
+                            {[10, 15, 25, 50, 100].map((sz) => (
+                                <option key={sz} value={sz}>{sz}</option>
+                            ))}
+                            <option value="ALL">All</option>
+                        </select>
+                    </label>
+                </div>
+
+                {totalPages > 1 && (
+                    <div className="flex items-center gap-1">
+                        <button
+                            type="button"
+                            disabled={currentPage <= 1}
+                            onClick={() => onPageChange(currentPage - 1)}
+                            className="inline-flex items-center gap-0.5 px-2.5 py-1 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:pointer-events-none border border-slate-300 rounded-lg font-black text-slate-800 transition-colors"
+                        >
+                            <ChevronLeft size={13} />
+                            <span>Prev</span>
+                        </button>
+                        {pages.map((p, i) =>
+                            p === '...' ? (
+                                <span key={`dots-${i}`} className="px-1.5 text-slate-400 font-bold">…</span>
+                            ) : (
+                                <button
+                                    key={p}
+                                    type="button"
+                                    onClick={() => onPageChange(p)}
+                                    className={`min-w-[28px] h-7 px-2 rounded-lg font-mono font-black border transition-colors ${
+                                        p === currentPage
+                                            ? 'bg-amber-600 text-white border-amber-600 shadow-2xs'
+                                            : 'bg-white hover:bg-slate-100 text-slate-800 border-slate-300'
+                                    }`}
+                                >
+                                    {p}
+                                </button>
+                            )
+                        )}
+                        <button
+                            type="button"
+                            disabled={currentPage >= totalPages}
+                            onClick={() => onPageChange(currentPage + 1)}
+                            className="inline-flex items-center gap-0.5 px-2.5 py-1 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:pointer-events-none border border-slate-300 rounded-lg font-black text-slate-800 transition-colors"
+                        >
+                            <span>Next</span>
+                            <ChevronRight size={13} />
+                        </button>
+                    </div>
+                )}
+            </div>
+        );
+    };
 
     const hubMetrics = useMemo(() => {
         let totalWO = 0;
@@ -2517,7 +2658,8 @@ const CarpenterManagement = () => {
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-200">
-                                    {assignments.map((item, index) => {
+                                    {paginatedAssignmentsData.items.map((item, index) => {
+                                        const rowNum = paginatedAssignmentsData.startIdx + index + 1;
                                         const projectName = item.clientName || item.siteName || 'Untitled Project';
                                         const progress = item.progressPercentage || 0;
                                         const progressColor = getProgressColor(progress);
@@ -2532,7 +2674,7 @@ const CarpenterManagement = () => {
                                                 title="Click anywhere on row to view project timeline, carpenter history & work logs"
                                             >
                                                 <td className="py-2.5 px-3 text-center text-slate-800 font-mono font-black text-sm">
-                                                    {index + 1}
+                                                    {rowNum}
                                                 </td>
 
                                                 <td className="py-2.5 px-3">
@@ -2772,6 +2914,16 @@ const CarpenterManagement = () => {
                                 </div>
                             )}
                         </div>
+                        {renderPaginationFooter({
+                            currentPage: paginatedAssignmentsData.currentPage,
+                            totalPages: paginatedAssignmentsData.totalPages,
+                            totalItems: paginatedAssignmentsData.totalItems,
+                            startIdx: paginatedAssignmentsData.startIdx,
+                            itemsLength: paginatedAssignmentsData.items.length,
+                            pageSize: assignPageSize,
+                            onPageChange: setAssignPage,
+                            onPageSizeChange: setAssignPageSize
+                        })}
                     </div>
                 </div>
             )}
@@ -3149,7 +3301,134 @@ const CarpenterManagement = () => {
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-200">
-                                    {filteredHubRecords.map((item, index) => {
+                                    {paginatedHubData.items.map((entry, index) => {
+                                        const rowNum = paginatedHubData.startIdx + index + 1;
+                                        if (entry.kind === 'UNLINKED') {
+                                            const site = entry.site;
+                                            return (
+                                                <tr
+                                                    key={`unlinked-${site.id}`}
+                                                    onClick={() => openDetailsModal(site.id)}
+                                                    className="bg-blue-50/30 hover:bg-blue-50/70 transition-colors border-b border-slate-200 cursor-pointer"
+                                                    title="Site assigned without financial Hub entry yet"
+                                                >
+                                                    {canCrudCarpenterHub && (
+                                                        <td className="py-1.5 px-1 text-center text-slate-400 text-[10.5px]">—</td>
+                                                    )}
+                                                    <td className="py-1.5 px-0.5 text-center text-slate-800 font-mono font-black text-[10.5px]">
+                                                        {rowNum}
+                                                    </td>
+                                                    <td className="py-1.5 px-1 w-[62px]">
+                                                        <div className="w-[58px]">
+                                                            <span className={`inline-block px-1 py-0.5 rounded text-[8.5px] font-black uppercase leading-tight break-words border ${getAEPillStyle(site.aeName)}`}>
+                                                                {site.aeName || '—'}
+                                                            </span>
+                                                        </div>
+                                                    </td>
+                                                    <td className="py-1.5 px-1.5 w-[96px]">
+                                                        <div className="w-[92px] font-black text-black text-[10.5px] xl:text-[11px] leading-tight break-words">
+                                                            {site.clientName || site.siteName || '—'}
+                                                        </div>
+                                                    </td>
+                                                    <td className="py-1.5 px-1 w-[92px]">
+                                                        <div className="w-[88px] font-bold text-slate-800 text-[10px] leading-tight break-words">
+                                                            {site.siteAddress || site.siteName || '—'}
+                                                        </div>
+                                                    </td>
+                                                    <td className="py-1.5 px-1 w-[80px]">
+                                                        <div className="w-[76px] flex items-center gap-1 font-black text-black text-[10px] leading-tight">
+                                                            <HardHat size={10} className="text-amber-600 flex-shrink-0" />
+                                                            <span className="break-words">{site.carpenterName || '—'}</span>
+                                                        </div>
+                                                    </td>
+                                                    <td colSpan={5} className="py-1.5 px-2 xl:px-2.5 text-center bg-rose-50/30 border-x border-rose-200" onClick={(e) => e.stopPropagation()}>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setEditingHubRecord(null);
+                                                                setPendingLinkAssignmentId(site.id);
+                                                                setIsCustomHubAE(false);
+                                                                setHubFormData({
+                                                                    aeName: site.aeName || '',
+                                                                    clientName: site.clientName || site.siteName || '',
+                                                                    siteName: site.siteAddress || site.siteName || '',
+                                                                    carpenterName: site.carpenterName || '',
+                                                                    workOrderValue: '',
+                                                                    leoSirRate: '',
+                                                                    cookscapeRate: '',
+                                                                    additionalWorkPayment: '',
+                                                                    reworkPayment: '',
+                                                                    advance: '',
+                                                                    remarks: '',
+                                                                    status: 'On process-90%'
+                                                                });
+                                                                setShowHubModal(true);
+                                                            }}
+                                                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-black shadow-xs transition-colors whitespace-nowrap"
+                                                        >
+                                                            <Plus size={11} />
+                                                            <span>Add to Hub</span>
+                                                        </button>
+                                                    </td>
+                                                    <td className="py-1.5 px-2 xl:px-2.5 min-w-[100px]">
+                                                        <div className="space-y-1">
+                                                            <span className="inline-block px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase bg-blue-100 text-blue-950 border border-blue-400 whitespace-nowrap">
+                                                                {site.status || 'IN_PROGRESS'}
+                                                            </span>
+                                                            <div className="space-y-0.5">
+                                                                <div className="flex items-center justify-between text-[9px] font-mono font-black text-slate-800">
+                                                                    <span>{site.progressPercentage || 0}%</span>
+                                                                </div>
+                                                                <div className="w-full bg-slate-200 border border-slate-300/60 h-1.5 rounded-full overflow-hidden">
+                                                                    <div
+                                                                        className="h-full bg-[#39FF14] rounded-full shadow-[0_0_6px_rgba(57,255,20,0.55)]"
+                                                                        style={{ width: `${site.progressPercentage || 0}%` }}
+                                                                    />
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    </td>
+                                                    <td className="py-1.5 px-2 xl:px-2.5 min-w-[112px]" onClick={(e) => e.stopPropagation()}>
+                                                        <div className="bg-blue-50/90 border border-blue-200 rounded-lg px-2 py-1.5 text-[10px] space-y-1">
+                                                            <div className="flex items-center justify-between gap-1">
+                                                                <span className="text-[9px] font-black uppercase text-blue-950 flex items-center gap-1 whitespace-nowrap">
+                                                                    <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse"></span>
+                                                                    <span>Active</span>
+                                                                </span>
+                                                            </div>
+                                                            <div className="flex items-center gap-0.5 pt-0.5 border-t border-blue-200/70">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleOpenDailyLogModal(site)}
+                                                                    className="flex-1 inline-flex items-center justify-center gap-0.5 px-1 py-0.5 bg-amber-600 hover:bg-amber-700 text-white rounded text-[9px] font-black uppercase whitespace-nowrap"
+                                                                >
+                                                                    <Plus size={10} />
+                                                                    <span>Log</span>
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleOpenAssignModal(site)}
+                                                                    className="p-0.5 text-blue-800 hover:bg-blue-200/70 rounded"
+                                                                    title="Edit Site Assignment"
+                                                                >
+                                                                    <Pencil size={11} />
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleDeleteAssignment(site.id, site.clientName || site.siteName)}
+                                                                    className="p-0.5 text-rose-700 hover:bg-rose-100 rounded"
+                                                                    title="Delete Site Assignment"
+                                                                >
+                                                                    <Trash2 size={11} />
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    </td>
+                                                    <td className="py-1.5 pl-2 pr-2.5 text-right text-slate-400 text-[10.5px]">—</td>
+                                                </tr>
+                                            );
+                                        }
+                                        const item = entry.item;
                                         const linkedAssign = findLinkedAssignment(item);
                                         const woVal = Number(item.workOrderValue) || 0;
                                         // Exact formulas:
@@ -3190,7 +3469,7 @@ const CarpenterManagement = () => {
                                                     </td>
                                                 )}
                                                 <td className="py-1.5 px-0.5 text-center text-slate-800 font-mono font-black text-[10.5px]">
-                                                    {index + 1}
+                                                    {rowNum}
                                                 </td>
 
                                                 <td className="py-1.5 px-1 w-[62px]">
@@ -3413,144 +3692,10 @@ const CarpenterManagement = () => {
                                             </tr>
                                         );
                                     })}
-                                    {/* Unlinked Site Assignments rendered directly inside the Carpenter Hub Table */}
-                                    {(assignments || [])
-                                        .filter((a) => !findLinkedHubRecord(a))
-                                        .filter((a) => {
-                                            if (hubSelectedAE !== 'ALL' && (a.aeName || '').toLowerCase() !== hubSelectedAE.toLowerCase()) return false;
-                                            if (hubSearchTerm.trim()) {
-                                                const q = hubSearchTerm.trim().toLowerCase();
-                                                const txt = `${a.aeName || ''} ${a.clientName || ''} ${a.siteName || ''} ${a.siteAddress || ''} ${a.carpenterName || ''}`.toLowerCase();
-                                                if (!txt.includes(q)) return false;
-                                            }
-                                            return true;
-                                        })
-                                        .map((site, uIdx) => (
-                                            <tr
-                                                key={`unlinked-${site.id}`}
-                                                onClick={() => openDetailsModal(site.id)}
-                                                className="bg-blue-50/30 hover:bg-blue-50/70 transition-colors border-b border-slate-200 cursor-pointer"
-                                                title="Site assigned without financial Hub entry yet"
-                                            >
-                                                {canCrudCarpenterHub && (
-                                                    <td className="py-1.5 px-1 text-center text-slate-400 text-[10.5px]">—</td>
-                                                )}
-                                                <td className="py-1.5 px-0.5 text-center text-slate-800 font-mono font-black text-[10.5px]">
-                                                    {filteredHubRecords.length + uIdx + 1}
-                                                </td>
-                                                <td className="py-1.5 px-1 w-[62px]">
-                                                    <div className="w-[58px]">
-                                                        <span className={`inline-block px-1 py-0.5 rounded text-[8.5px] font-black uppercase leading-tight break-words border ${getAEPillStyle(site.aeName)}`}>
-                                                            {site.aeName || '—'}
-                                                        </span>
-                                                    </div>
-                                                </td>
-                                                <td className="py-1.5 px-1.5 w-[96px]">
-                                                    <div className="w-[92px] font-black text-black text-[10.5px] xl:text-[11px] leading-tight break-words">
-                                                        {site.clientName || site.siteName || '—'}
-                                                    </div>
-                                                </td>
-                                                <td className="py-1.5 px-1 w-[92px]">
-                                                    <div className="w-[88px] font-bold text-slate-800 text-[10px] leading-tight break-words">
-                                                        {site.siteAddress || site.siteName || '—'}
-                                                    </div>
-                                                </td>
-                                                <td className="py-1.5 px-1 w-[80px]">
-                                                    <div className="w-[76px] flex items-center gap-1 font-black text-black text-[10px] leading-tight">
-                                                        <HardHat size={10} className="text-amber-600 flex-shrink-0" />
-                                                        <span className="break-words">{site.carpenterName || '—'}</span>
-                                                    </div>
-                                                </td>
-                                                <td colSpan={5} className="py-1.5 px-2 xl:px-2.5 text-center bg-rose-50/30 border-x border-rose-200" onClick={(e) => e.stopPropagation()}>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                            setEditingHubRecord(null);
-                                                            setPendingLinkAssignmentId(site.id);
-                                                            setIsCustomHubAE(false);
-                                                            setHubFormData({
-                                                                aeName: site.aeName || '',
-                                                                clientName: site.clientName || site.siteName || '',
-                                                                siteName: site.siteAddress || site.siteName || '',
-                                                                carpenterName: site.carpenterName || '',
-                                                                workOrderValue: '',
-                                                                leoSirRate: '',
-                                                                cookscapeRate: '',
-                                                                additionalWorkPayment: '',
-                                                                reworkPayment: '',
-                                                                advance: '',
-                                                                remarks: '',
-                                                                status: 'On process-90%'
-                                                            });
-                                                            setShowHubModal(true);
-                                                        }}
-                                                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-black shadow-xs transition-colors whitespace-nowrap"
-                                                    >
-                                                        <Plus size={11} />
-                                                        <span>Add to Hub</span>
-                                                    </button>
-                                                </td>
-                                                <td className="py-1.5 px-2 xl:px-2.5 min-w-[100px]">
-                                                    <div className="space-y-1">
-                                                        <span className="inline-block px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase bg-blue-100 text-blue-950 border border-blue-400 whitespace-nowrap">
-                                                            {site.status || 'IN_PROGRESS'}
-                                                        </span>
-                                                        <div className="space-y-0.5">
-                                                            <div className="flex items-center justify-between text-[9px] font-mono font-black text-slate-800">
-                                                                <span>{site.progressPercentage || 0}%</span>
-                                                            </div>
-                                                            <div className="w-full bg-slate-200 border border-slate-300/60 h-1.5 rounded-full overflow-hidden">
-                                                                <div
-                                                                    className="h-full bg-[#39FF14] rounded-full shadow-[0_0_6px_rgba(57,255,20,0.55)]"
-                                                                    style={{ width: `${site.progressPercentage || 0}%` }}
-                                                                />
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                </td>
-                                                <td className="py-1.5 px-2 xl:px-2.5 min-w-[112px]" onClick={(e) => e.stopPropagation()}>
-                                                    <div className="bg-blue-50/90 border border-blue-200 rounded-lg px-2 py-1.5 text-[10px] space-y-1">
-                                                        <div className="flex items-center justify-between gap-1">
-                                                            <span className="text-[9px] font-black uppercase text-blue-950 flex items-center gap-1 whitespace-nowrap">
-                                                                <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse"></span>
-                                                                <span>Active</span>
-                                                            </span>
-                                                        </div>
-                                                        <div className="flex items-center gap-0.5 pt-0.5 border-t border-blue-200/70">
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => handleOpenDailyLogModal(site)}
-                                                                className="flex-1 inline-flex items-center justify-center gap-0.5 px-1 py-0.5 bg-amber-600 hover:bg-amber-700 text-white rounded text-[9px] font-black uppercase whitespace-nowrap"
-                                                            >
-                                                                <Plus size={10} />
-                                                                <span>Log</span>
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => handleOpenAssignModal(site)}
-                                                                className="p-0.5 text-blue-800 hover:bg-blue-200/70 rounded"
-                                                                title="Edit Site Assignment"
-                                                            >
-                                                                <Pencil size={11} />
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => handleDeleteAssignment(site.id, site.clientName || site.siteName)}
-                                                                className="p-0.5 text-rose-700 hover:bg-rose-100 rounded"
-                                                                title="Delete Site Assignment"
-                                                            >
-                                                                <Trash2 size={11} />
-                                                            </button>
-                                                        </div>
-                                                    </div>
-                                                </td>
-                                                <td className="py-1.5 pl-2 pr-2.5 text-right text-slate-400 text-[10.5px]">—</td>
-                                            </tr>
-                                        ))}
                                 </tbody>
                             </table>
 
-                            {filteredHubRecords.length === 0 && (assignments || []).filter((a) => !findLinkedHubRecord(a)).length === 0 && !carpenterLoading && (
+                            {combinedHubItems.length === 0 && !carpenterLoading && (
                                 <div className="py-16 text-center text-slate-400 bg-white">
                                     <Wallet size={36} className="mx-auto mb-2 opacity-30 text-amber-600" />
                                     <p className="font-bold text-slate-700">No Carpenter Hub Records Found</p>
@@ -3560,6 +3705,16 @@ const CarpenterManagement = () => {
                                 </div>
                             )}
                         </div>
+                        {renderPaginationFooter({
+                            currentPage: paginatedHubData.currentPage,
+                            totalPages: paginatedHubData.totalPages,
+                            totalItems: paginatedHubData.totalItems,
+                            startIdx: paginatedHubData.startIdx,
+                            itemsLength: paginatedHubData.items.length,
+                            pageSize: hubPageSize,
+                            onPageChange: setHubPage,
+                            onPageSizeChange: setHubPageSize
+                        })}
                     </div>
                 </div>
             )}
