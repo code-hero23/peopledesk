@@ -59,8 +59,11 @@ const isFactoryStaffUser = (user) => {
     const designation = (user?.designation || '').trim().toUpperCase();
     const role = (user?.role || '').trim().toUpperCase();
     return (
+        designation === 'FACTORY STAFFS' ||
         designation === 'FACTORY STAFF' ||
+        designation === 'FACTORY_STAFFS' ||
         designation === 'FACTORY_STAFF' ||
+        role === 'FACTORY_STAFFS' ||
         role === 'FACTORY_STAFF' ||
         designation === 'DRIVER' ||
         role === 'DRIVER'

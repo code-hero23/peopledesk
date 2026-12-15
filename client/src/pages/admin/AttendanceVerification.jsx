@@ -21,8 +21,11 @@ const isFactoryStaffAttendanceUser = (userItem) => {
     const designation = (userItem.designation || '').trim().toUpperCase();
     const role = (userItem.role || '').trim().toUpperCase();
     return (
+        designation === 'FACTORY STAFFS' ||
         designation === 'FACTORY STAFF' ||
+        designation === 'FACTORY_STAFFS' ||
         designation === 'FACTORY_STAFF' ||
+        role === 'FACTORY_STAFFS' ||
         role === 'FACTORY_STAFF' ||
         designation === 'DRIVER' ||
         role === 'DRIVER'
@@ -142,14 +145,14 @@ const AttendanceVerification = ({ mode = 'ae' }) => {
                             <div>
                                 <div className="flex items-center gap-2">
                                     <h1 className="text-2xl md:text-3xl lg:text-4xl font-black tracking-tight text-white">
-                                        {isFactoryStaffMode ? 'Factory Staff Verification' : 'Attendance Verification'}
+                                        {isFactoryStaffMode ? 'Factory Staffs Verification' : 'Attendance Verification'}
                                     </h1>
                                     <span className="px-2.5 py-0.5 rounded-full text-[9px] font-black tracking-widest uppercase bg-blue-500/20 text-blue-300 border border-blue-400/30 flex items-center gap-1">
-                                        <Sparkles size={10} className="animate-pulse" /> {isFactoryStaffMode ? 'FACTORY STAFF AUDIT' : 'EVIDENTIAL AUDIT'}
+                                        <Sparkles size={10} className="animate-pulse" /> {isFactoryStaffMode ? 'FACTORY STAFFS AUDIT' : 'EVIDENTIAL AUDIT'}
                                     </span>
                                 </div>
                                 <p className="text-slate-400 font-bold text-[10px] uppercase tracking-[0.25em] mt-0.5">
-                                    {isFactoryStaffMode ? 'Factory Staff Photo Evidence & Location Verification' : 'Photo Evidence Audit & Check-in Verification'}
+                                    {isFactoryStaffMode ? 'Factory Staffs Photo Evidence & Location Verification' : 'Photo Evidence Audit & Check-in Verification'}
                                 </p>
                             </div>
                         </div>
@@ -509,7 +512,7 @@ const AttendanceVerification = ({ mode = 'ae' }) => {
 
                                         {/* Designation */}
                                         <td className="px-6 py-4 align-top font-bold text-slate-600 dark:text-slate-400 uppercase text-[11px]">
-                                            {item.user.designation || "EMPLOYEE"}
+                                            {(item.user.designation || '').trim().toUpperCase() === 'DRIVER' ? 'FACTORY STAFF' : (item.user.designation || "EMPLOYEE")}
                                         </td>
                                     </tr>
                                 ))

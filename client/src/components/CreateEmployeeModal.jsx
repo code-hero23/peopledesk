@@ -43,7 +43,8 @@ const CreateEmployeeModal = ({ onClose, selectedEmployee }) => {
     useEffect(() => {
         if (selectedEmployee) {
             const rawDesignation = selectedEmployee.designation || (isAeManager ? 'AE' : 'LA');
-            const normalizedDesignation = rawDesignation.trim().toUpperCase() === 'DRIVER' ? 'FACTORY STAFF' : rawDesignation;
+            const upperDesig = rawDesignation.trim().toUpperCase();
+            const normalizedDesignation = (upperDesig === 'DRIVER' || upperDesig === 'FACTORY STAFFS') ? 'FACTORY STAFF' : rawDesignation;
             const normalizedBreakdown = (selectedEmployee.salaryDeductionBreakdown || []).map(item => ({
                 label: item.label || '',
                 amount: item.amount || 0,

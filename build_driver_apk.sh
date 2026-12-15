@@ -2,7 +2,7 @@
 set -e
 
 echo "============================================"
-echo " Building peopledesk_driver Capacitor APK"
+echo " Building Factory Staffs Capacitor APK"
 echo "============================================"
 
 cd "$(dirname "$0")/client"
@@ -16,7 +16,7 @@ if [ -f "scripts/clean-android-assets.js" ]; then
   node scripts/clean-android-assets.js
 fi
 
-echo "[3/4] Building Driver Release APK via Gradle..."
+echo "[3/4] Building Factory Staffs Release APK via Gradle..."
 cd android
 chmod +x ./gradlew
 ./gradlew assembleDriverRelease
@@ -26,9 +26,9 @@ if [ ! -f "$APK_SRC" ]; then
   APK_SRC="app/build/outputs/apk/driver/release/app-driver-release-unsigned.apk"
 fi
 
-echo "[4/4] Copying APK to project root as peopledesk_driver.apk..."
-cp "$APK_SRC" "../../peopledesk_driver.apk"
+echo "[4/4] Copying APK to project root as peopledesk_factory_staffs.apk..."
+cp "$APK_SRC" "../../peopledesk_factory_staffs.apk"
 
 echo "============================================"
-echo " Done! APK saved to: peopledesk_driver.apk"
+echo " Done! APK saved to: peopledesk_factory_staffs.apk"
 echo "============================================"

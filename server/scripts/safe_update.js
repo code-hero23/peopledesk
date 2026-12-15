@@ -315,18 +315,8 @@ async function main() {
     console.error('Error in AELocationLog schema sync:', err.message);
   }
 
-  // Cleanup AE CallLogs and reset callAnalyticsViewEnabled for AEs
+  // Ensure callAnalyticsViewEnabled is false for AE / Architect users (non-destructive)
   try {
-    console.log('Cleaning up legacy AE call logs and permissions...');
-    await prisma.$executeRawUnsafe(`
-      DELETE FROM "CallLog" 
-      WHERE "userId" IN (
-        SELECT id FROM "User" 
-        WHERE designation ILIKE '%AE%' 
-           OR designation ILIKE '%Architect%'
-           OR role::text = 'AE'
-      );
-    `);
     await prisma.$executeRawUnsafe(`
       UPDATE "User" 
       SET "callAnalyticsViewEnabled" = false 
@@ -334,9 +324,8 @@ async function main() {
          OR designation ILIKE '%Architect%'
          OR role::text = 'AE';
     `);
-    console.log('Legacy AE call logs cleaned up successfully.');
   } catch (err) {
-    console.error('Error cleaning up AE call logs:', err.message);
+    console.error('Error updating AE call analytics permissions:', err.message);
   }
 
   // Adding ManualPayroll remarks column
@@ -347,13 +336,16 @@ async function main() {
     console.warn('Note on ManualPayroll remarks update:', err.message);
   }
 
-  // Reset today's CallLogs so dual-SIM users re-sync fresh SIM 1 & SIM 2 tags
+  // Migrate legacy DRIVER designation to FACTORY STAFF
   try {
-    const today = new Date().toISOString().split('T')[0];
-    await prisma.$executeRawUnsafe(`DELETE FROM "CallLog" WHERE date >= '${today}T00:00:00.000Z'`);
-    console.log('Cleared cached today CallLogs for clean re-sync.');
-  } catch (e) {
-    console.error('Error clearing today CallLogs:', e.message);
+    const migrated = await prisma.$executeRawUnsafe(`
+      UPDATE "User"
+      SET "designation" = 'FACTORY STAFF'
+      WHERE UPPER(TRIM(COALESCE("designation", ''))) = 'DRIVER';
+    `);
+    console.log(`Migrated ${migrated} legacy DRIVER designation record(s) to FACTORY STAFF.`);
+  } catch (err) {
+    console.error('Error migrating DRIVER designation:', err.message);
   }
 
   console.log('Safe update completed.');
