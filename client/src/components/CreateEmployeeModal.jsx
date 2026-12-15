@@ -42,6 +42,8 @@ const CreateEmployeeModal = ({ onClose, selectedEmployee }) => {
 
     useEffect(() => {
         if (selectedEmployee) {
+            const rawDesignation = selectedEmployee.designation || (isAeManager ? 'AE' : 'LA');
+            const normalizedDesignation = rawDesignation.trim().toUpperCase() === 'DRIVER' ? 'FACTORY STAFF' : rawDesignation;
             const normalizedBreakdown = (selectedEmployee.salaryDeductionBreakdown || []).map(item => ({
                 label: item.label || '',
                 amount: item.amount || 0,
@@ -55,7 +57,7 @@ const CreateEmployeeModal = ({ onClose, selectedEmployee }) => {
                 email: selectedEmployee.email,
                 phone: selectedEmployee.phone || '',
                 role: selectedEmployee.role || 'EMPLOYEE',
-                designation: selectedEmployee.designation || (isAeManager ? 'AE' : 'LA'),
+                designation: normalizedDesignation,
                 password: '', // Don't pre-fill password
                 reportingBhId: selectedEmployee.reportingBhId || '',
                 isGlobalAccess: selectedEmployee.isGlobalAccess || false,
@@ -446,7 +448,7 @@ const CreateEmployeeModal = ({ onClose, selectedEmployee }) => {
                                             <option value="DIGITAL-MARKETING">Digital Mktg</option>
                                             <option value="VENDOR-MANAGEMENT">Vendor Mgmt</option>
                                             <option value="Carpenter Management">Carpenter Management</option>
-                                            <option value="DRIVER">Driver</option>
+                                            <option value="FACTORY STAFF">Factory Staff</option>
                                             <option value="CUSTOMER-RELATIONSHIP">Customer Rel</option>
                                             <option value="CLIENT-CARE">Client Care</option>
                                             <option value="ESCALATION">Escalation</option>

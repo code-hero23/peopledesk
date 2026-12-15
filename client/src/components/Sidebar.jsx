@@ -227,7 +227,7 @@ const Sidebar = ({ isMobileOpen, onMobileClose }) => {
             <nav className="flex-1 p-3 space-y-1 overflow-y-auto scrollbar-thin scrollbar-thumb-white/10">
                 {user?.role !== 'FRONT_DESK_MANAGER' && (
                     <div className="mb-4">
-                    {!user?.designation?.toUpperCase()?.includes('CARPENTER MANAGEMENT') && user?.designation?.toUpperCase() !== 'DRIVER' && user?.role?.toUpperCase() !== 'DRIVER' && (
+                    {!user?.designation?.toUpperCase()?.includes('CARPENTER MANAGEMENT') && !['FACTORY STAFF', 'FACTORY_STAFF', 'DRIVER'].includes((user?.designation || '').trim().toUpperCase()) && !['FACTORY_STAFF', 'DRIVER'].includes((user?.role || '').trim().toUpperCase()) && (
                         <>
                             {!isCollapsed && <p className="px-3 py-2 text-[9px] text-slate-400 font-black uppercase tracking-[0.22em]">Main Workspace</p>}
                             <NavItem to={isAdmin ? "/admin-dashboard" : "/dashboard"} icon={LayoutDashboard} label="Dashboard" exact />
@@ -262,7 +262,7 @@ const Sidebar = ({ isMobileOpen, onMobileClose }) => {
                             <NavItem to="/admin/worklogs" icon={ClipboardList} label="Work Reports" indent />
                             <NavItem to="/admin/attendance" icon={CalendarClock} label="Daily Attendance" indent />
                             <NavItem to="/admin/attendance-verification" icon={Camera} label="Photo Verification" indent />
-                            <NavItem to="/admin/driver-verification" icon={Camera} label="Driver Verification" indent />
+                            <NavItem to="/admin/factory-staff-verification" icon={Camera} label="Factory Staff Verification" indent />
                             {(['ADMIN', 'HR', 'ACCOUNTS_MANAGER', 'BUSINESS_HEAD'].includes(user?.role) || 
                               ['COO', 'Chief Operational Officer'].includes(user?.designation) ||
                               (user?.designation || '').toUpperCase().includes('COO') ||
@@ -335,10 +335,10 @@ const Sidebar = ({ isMobileOpen, onMobileClose }) => {
                             <NavItem to="/dashboard/carpenter-management" icon={Hammer} label="Carpenter Management" />
                         </div>
                     </>
-                ) : (user?.designation?.toUpperCase() === 'DRIVER' || user?.role?.toUpperCase() === 'DRIVER') ? (
+                ) : (['FACTORY STAFF', 'FACTORY_STAFF', 'DRIVER'].includes((user?.designation || '').trim().toUpperCase()) || ['FACTORY_STAFF', 'DRIVER'].includes((user?.role || '').trim().toUpperCase())) ? (
                     <>
                         <div className="mb-4">
-                            {!isCollapsed && <p className="px-3 py-2 text-[9px] text-slate-400 font-black uppercase tracking-[0.22em]">Driver</p>}
+                            {!isCollapsed && <p className="px-3 py-2 text-[9px] text-slate-400 font-black uppercase tracking-[0.22em]">Factory Staff</p>}
                             <NavItem to="/dashboard" icon={Camera} label="Photo Verification" exact />
                             <NavItem to="/dashboard/attendance" icon={FileCheck} label="My Attendance" />
                         </div>

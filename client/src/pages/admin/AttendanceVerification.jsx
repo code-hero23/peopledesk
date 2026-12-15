@@ -16,15 +16,21 @@ const isAeAttendanceUser = (userItem) => {
     return designation === 'AE' || designation === 'AE MANAGER' || role === 'AE_MANAGER';
 };
 
-const isDriverAttendanceUser = (userItem) => {
+const isFactoryStaffAttendanceUser = (userItem) => {
     if (!userItem) return false;
     const designation = (userItem.designation || '').trim().toUpperCase();
     const role = (userItem.role || '').trim().toUpperCase();
-    return designation === 'DRIVER' || role === 'DRIVER';
+    return (
+        designation === 'FACTORY STAFF' ||
+        designation === 'FACTORY_STAFF' ||
+        role === 'FACTORY_STAFF' ||
+        designation === 'DRIVER' ||
+        role === 'DRIVER'
+    );
 };
 
 const AttendanceVerification = ({ mode = 'ae' }) => {
-    const isDriverMode = mode === 'driver';
+    const isFactoryStaffMode = mode === 'factory-staff' || mode === 'driver';
     const { user } = useSelector((state) => state.auth);
     const [report, setReport] = useState([]);
     const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
@@ -46,10 +52,10 @@ const AttendanceVerification = ({ mode = 'ae' }) => {
                 },
             };
             const baseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
-            const query = isDriverMode ? `date=${date}` : `date=${date}&onlyAE=true`;
+            const query = isFactoryStaffMode ? `date=${date}` : `date=${date}&onlyAE=true`;
             const { data } = await axios.get(`${baseUrl}/admin/attendance/daily?${query}`, config);
             const filteredData = (Array.isArray(data) ? data : []).filter(item =>
-                isDriverMode ? isDriverAttendanceUser(item.user) : isAeAttendanceUser(item.user)
+                isFactoryStaffMode ? isFactoryStaffAttendanceUser(item.user) : isAeAttendanceUser(item.user)
             );
             setReport(filteredData);
         } catch (error) {
@@ -136,14 +142,14 @@ const AttendanceVerification = ({ mode = 'ae' }) => {
                             <div>
                                 <div className="flex items-center gap-2">
                                     <h1 className="text-2xl md:text-3xl lg:text-4xl font-black tracking-tight text-white">
-                                        {isDriverMode ? 'Driver Verification' : 'Attendance Verification'}
+                                        {isFactoryStaffMode ? 'Factory Staff Verification' : 'Attendance Verification'}
                                     </h1>
                                     <span className="px-2.5 py-0.5 rounded-full text-[9px] font-black tracking-widest uppercase bg-blue-500/20 text-blue-300 border border-blue-400/30 flex items-center gap-1">
-                                        <Sparkles size={10} className="animate-pulse" /> {isDriverMode ? 'DRIVER AUDIT' : 'EVIDENTIAL AUDIT'}
+                                        <Sparkles size={10} className="animate-pulse" /> {isFactoryStaffMode ? 'FACTORY STAFF AUDIT' : 'EVIDENTIAL AUDIT'}
                                     </span>
                                 </div>
                                 <p className="text-slate-400 font-bold text-[10px] uppercase tracking-[0.25em] mt-0.5">
-                                    {isDriverMode ? 'Driver Photo Evidence & Location Verification' : 'Photo Evidence Audit & Check-in Verification'}
+                                    {isFactoryStaffMode ? 'Factory Staff Photo Evidence & Location Verification' : 'Photo Evidence Audit & Check-in Verification'}
                                 </p>
                             </div>
                         </div>

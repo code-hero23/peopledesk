@@ -165,7 +165,8 @@ function App() {
               <Route path="/admin/worklogs" element={<WorkLogs />} />
               <Route path="/admin/attendance" element={<Attendance />} />
               <Route path="/admin/attendance-verification" element={<AttendanceVerification />} />
-              <Route path="/admin/driver-verification" element={<AttendanceVerification mode="driver" />} />
+              <Route path="/admin/factory-staff-verification" element={<AttendanceVerification mode="factory-staff" />} />
+              <Route path="/admin/driver-verification" element={<AttendanceVerification mode="factory-staff" />} />
               <Route path="/admin/popup-management" element={<PopupManagement />} />
               <Route path="/admin/analytics" element={<PerformanceAnalytics />} />
               <Route path="/admin/announcements" element={<AnnouncementManagement />} />

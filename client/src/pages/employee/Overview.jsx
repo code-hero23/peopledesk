@@ -55,9 +55,21 @@ function dataURLtoBlob(dataurl) {
     }
 }
 
+const isFactoryStaffUser = (user) => {
+    const designation = (user?.designation || '').trim().toUpperCase();
+    const role = (user?.role || '').trim().toUpperCase();
+    return (
+        designation === 'FACTORY STAFF' ||
+        designation === 'FACTORY_STAFF' ||
+        role === 'FACTORY_STAFF' ||
+        designation === 'DRIVER' ||
+        role === 'DRIVER'
+    );
+};
+
 const isAeAttendanceUser = (user) => {
     const designation = (user?.designation || '').trim().toUpperCase();
-    return designation === 'AE' || designation === 'AE MANAGER' || user?.role === 'AE_MANAGER' || designation === 'DRIVER' || user?.role === 'DRIVER';
+    return designation === 'AE' || designation === 'AE MANAGER' || user?.role === 'AE_MANAGER' || isFactoryStaffUser(user);
 };
 
 // Helper: Break styling and metadata
@@ -1185,14 +1197,18 @@ const Overview = () => {
             isOpen: true,
             title: isCheckedIn
                 ? 'Confirm Sign-Out'
-                : isSiteLoginAction
-                  ? 'Confirm Site Sign-In'
-                  : 'Confirm Office Sign-In',
+                : isFactoryStaffUser(user)
+                  ? 'Confirm Photo Sign-In'
+                  : isSiteLoginAction
+                    ? 'Confirm Site Sign-In'
+                    : 'Confirm Office Sign-In',
             message: isCheckedIn
                 ? 'Are you sure you want to finish your session for today?'
-                : `Are you ready to start your session via ${
-                      isSiteLoginAction ? 'Site' : 'Office'
-                  }?`,
+                : isFactoryStaffUser(user)
+                  ? 'Are you ready to start your session with photo verification?'
+                  : `Are you ready to start your session via ${
+                        isSiteLoginAction ? 'Site' : 'Office'
+                    }?`,
             type: isCheckedIn ? 'warning' : 'info',
             onConfirm: async () => {
                 setConfirmationConfig((previous) => ({
@@ -1564,7 +1580,7 @@ const Overview = () => {
                                                 className={`px-6 py-4 sm:px-8 sm:py-4.5 ${isCheckedIn ? 'bg-rose-500 hover:bg-rose-600 shadow-rose-500/25' : (isSiteLogin ? 'bg-emerald-500 hover:bg-emerald-600 shadow-emerald-500/25' : 'bg-indigo-600 hover:bg-indigo-700 shadow-indigo-600/25')} text-white rounded-[2rem] font-black text-lg sm:text-xl tracking-tight flex items-center gap-2.5 sm:gap-3 shadow-xl transition-all whitespace-nowrap shrink-0`}
                                             >
                                                 {isCheckedIn ? <LogOut size={24} /> : (isSiteLogin ? <MapPinned size={24} /> : <Monitor size={24} />)}
-                                                <span>{isCheckedIn ? 'Finish Session' : (isSiteLogin ? 'Site Sign-In' : 'Office Sign-In')}</span>
+                                                <span>{isCheckedIn ? 'Finish Session' : (isFactoryStaffUser(user) ? 'Photo Sign-In' : (isSiteLogin ? 'Site Sign-In' : 'Office Sign-In'))}</span>
                                             </motion.button>
                                         )}
 
@@ -2080,31 +2096,33 @@ const Overview = () => {
                                 </div>
                             )}
 
-                            {/* Site Name Input Field */}
-                            <div className="px-6 sm:px-8 py-3.5 bg-indigo-50/70 border-b border-indigo-100/60 shrink-0 space-y-2">
-                                <label className="block text-[10px] font-black uppercase tracking-widest text-indigo-900 flex items-center justify-between">
-                                    <span className="flex items-center gap-1.5">
-                                        <Building2 size={13} className="text-indigo-600" /> Site Name / Location <span className="text-rose-500">*</span>
-                                    </span>
-                                </label>
+                            {/* Site Name Input Field (Required for AEs, skipped for Factory Staff) */}
+                            {!isFactoryStaffUser(user) && (
+                                <div className="px-6 sm:px-8 py-3.5 bg-indigo-50/70 border-b border-indigo-100/60 shrink-0 space-y-2">
+                                    <label className="block text-[10px] font-black uppercase tracking-widest text-indigo-900 flex items-center justify-between">
+                                        <span className="flex items-center gap-1.5">
+                                            <Building2 size={13} className="text-indigo-600" /> Site Name / Location <span className="text-rose-500">*</span>
+                                        </span>
+                                    </label>
 
-                                {/* Manual Typing Input Field with Datalist Auto-Complete */}
-                                <div className="relative">
-                                    <input
-                                        type="text"
-                                        list="assigned-site-options"
-                                        value={siteNameInput}
-                                        onChange={(e) => setSiteNameInput(e.target.value)}
-                                        placeholder="e.g. Prestige Estates - Villa 402 / Site A"
-                                        className="w-full px-3.5 py-2.5 rounded-xl border border-indigo-200/90 bg-white text-xs font-bold text-slate-900 outline-none focus:ring-2 ring-indigo-500/30 transition-all placeholder:text-slate-400 placeholder:font-medium shadow-sm"
-                                    />
-                                    <datalist id="assigned-site-options">
-                                        {assignedSites.map((site) => (
-                                            <option key={site.id || site.siteName} value={site.siteName} />
-                                        ))}
-                                    </datalist>
+                                    {/* Manual Typing Input Field with Datalist Auto-Complete */}
+                                    <div className="relative">
+                                        <input
+                                            type="text"
+                                            list="assigned-site-options"
+                                            value={siteNameInput}
+                                            onChange={(e) => setSiteNameInput(e.target.value)}
+                                            placeholder="e.g. Prestige Estates - Villa 402 / Site A"
+                                            className="w-full px-3.5 py-2.5 rounded-xl border border-indigo-200/90 bg-white text-xs font-bold text-slate-900 outline-none focus:ring-2 ring-indigo-500/30 transition-all placeholder:text-slate-400 placeholder:font-medium shadow-sm"
+                                        />
+                                        <datalist id="assigned-site-options">
+                                            {assignedSites.map((site) => (
+                                                <option key={site.id || site.siteName} value={site.siteName} />
+                                            ))}
+                                        </datalist>
+                                    </div>
                                 </div>
-                            </div>
+                            )}
 
                             {/* Location Radius Mismatch Notice & Reason Prompt */}
                             {isCheckingOut && isLocationMismatch && (
@@ -2258,7 +2276,7 @@ const Overview = () => {
                                             whileTap={{ scale: 0.85 }}
                                             onClick={(e) => {
                                                 e.stopPropagation();
-                                                if (!siteNameInput.trim()) {
+                                                if (!isFactoryStaffUser(user) && !siteNameInput.trim()) {
                                                     toast.error("Please enter the Site Name before taking a photo.");
                                                     return;
                                                 }
@@ -2335,7 +2353,7 @@ const Overview = () => {
                                         <motion.button 
                                             whileHover={{ scale: 1.02, y: -2 }} whileTap={{ scale: 0.98 }}
                                             onClick={() => {
-                                                if (!siteNameInput.trim()) {
+                                                if (!isFactoryStaffUser(user) && !siteNameInput.trim()) {
                                                     toast.error("Please enter the Site Name before confirming.");
                                                     return;
                                                 }
@@ -2347,7 +2365,9 @@ const Overview = () => {
                                                 const blob = dataURLtoBlob(photo);
                                                 if (!blob) { toast.error("Processing failed"); return; }
                                                 formData.append('photo', blob, 'photo.jpg');
-                                                formData.append('siteName', siteNameInput.trim());
+                                                if (siteNameInput.trim()) {
+                                                    formData.append('siteName', siteNameInput.trim());
+                                                }
                                                 formData.append('deviceInfo', `${getDeviceType().toUpperCase()} | ${isSiteLogin ? 'SITE | ' : ''}${navigator.userAgent}`);
                                                 if (location?.lat) formData.append('latitude', location.lat);
                                                 if (location?.lng) formData.append('longitude', location.lng);
