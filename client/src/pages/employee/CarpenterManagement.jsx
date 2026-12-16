@@ -583,8 +583,8 @@ const CarpenterManagement = () => {
             toast.error('Carpenter Name is required');
             return;
         }
-        if (!/^\d{10}$/.test(cleanPhone)) {
-            toast.error('Carpenter Phone Number must be exactly 10 digits (e.g. 9876543210)');
+        if (cleanPhone && !/^\d{10}$/.test(cleanPhone)) {
+            toast.error('Carpenter Phone Number must be 10 digits if provided (e.g. 9876543210)');
             return;
         }
 
@@ -837,8 +837,8 @@ const CarpenterManagement = () => {
             toast.error('New Carpenter Name is required');
             return;
         }
-        if (!/^\d{10}$/.test(phone)) {
-            toast.error('New Carpenter Phone Number must be exactly 10 digits');
+        if (phone && !/^\d{10}$/.test(phone)) {
+            toast.error('New Carpenter Phone Number must be 10 digits if provided');
             return;
         }
 
@@ -4426,11 +4426,10 @@ const CarpenterManagement = () => {
                                     </div>
                                     <div>
                                         <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
-                                            Carpenter Number (10 digit number) *
+                                            Carpenter Number (Optional, 10 digits)
                                         </label>
                                         <input
                                             type="tel"
-                                            required
                                             maxLength={10}
                                             value={assignForm.carpenterPhone}
                                             onChange={(e) => {
@@ -5311,11 +5310,10 @@ const CarpenterManagement = () => {
 
                                 <div>
                                     <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
-                                        New Carpenter Number (10 digit number) *
+                                        New Carpenter Number (Optional, 10 digits)
                                     </label>
                                     <input
                                         type="tel"
-                                        required
                                         maxLength={10}
                                         value={changeCarpenterForm.newCarpenterPhone}
                                         onChange={(e) => {
@@ -6206,12 +6204,11 @@ const CarpenterManagement = () => {
                                     </div>
                                     <div>
                                         <label className="block text-xs font-black uppercase tracking-wider text-slate-900 mb-1">
-                                            Cookscape Rate (₹) *
+                                            Cookscape Rate (₹)
                                         </label>
                                         <input
                                             type="number"
                                             step="0.01"
-                                            required
                                             value={hubFormData.cookscapeRate}
                                             onChange={(e) => setHubFormData({ ...hubFormData, cookscapeRate: e.target.value })}
                                             placeholder="e.g. 67000"
