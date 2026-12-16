@@ -1074,8 +1074,8 @@ const CarpenterManagement = () => {
 
     const combinedHubItems = useMemo(() => {
         return [
-            ...filteredHubRecords.map((item) => ({ kind: 'HUB', item })),
-            ...unlinkedHubAssignments.map((site) => ({ kind: 'UNLINKED', site }))
+            ...unlinkedHubAssignments.map((site) => ({ kind: 'UNLINKED', site })),
+            ...filteredHubRecords.map((item) => ({ kind: 'HUB', item }))
         ];
     }, [filteredHubRecords, unlinkedHubAssignments]);
 
@@ -3213,10 +3213,10 @@ const CarpenterManagement = () => {
                                                                 setShowHubModal(true);
                                                             }}
                                                             className="inline-flex items-center gap-1 px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-black shadow-xs transition-colors whitespace-nowrap"
-                                                            title="Add financial Hub details for this site"
+                                                            title="Add payment & financial details for this site"
                                                         >
                                                             <Plus size={10} />
-                                                            <span>Add to Hub</span>
+                                                            <span>Add Payment</span>
                                                         </button>
                                                     </td>
                                                 </tr>
