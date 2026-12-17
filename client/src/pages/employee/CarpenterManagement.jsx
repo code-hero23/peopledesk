@@ -1283,27 +1283,10 @@ const CarpenterManagement = () => {
             return Math.max(overallPayByCarp[k] || 0, allTimePaidByCarp[k] || 0);
         };
 
-        const weekRowsInRange = recentPaidPayments.filter((p) => {
+        const rawRows = recentPaidPayments.filter((p) => {
             if (!p.paidAt) return false;
             const t = new Date(p.paidAt).getTime();
             return t >= startDate.getTime() && t <= endDate.getTime();
-        });
-
-        // Keep only the most recent payment per (site + carpenter + date) so accidental/re-entered payments don't stack
-        const seenSiteCarpDay = new Set();
-        const rawRows = [];
-        weekRowsInRange.forEach((p) => {
-            const d = new Date(p.paidAt);
-            const dayKey = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
-            const siteKey = p.carpenterRecordId
-                ? `rec:${p.carpenterRecordId}`
-                : `site:${(p.carpenterRecord?.clientName || p.carpenterRecord?.siteName || p.id).toString().trim().toLowerCase()}`;
-            const carpKey = (p.liveCarpenter || '').trim().toLowerCase();
-            const dedupKey = `${siteKey}|${carpKey}|${dayKey}`;
-            if (!seenSiteCarpDay.has(dedupKey)) {
-                seenSiteCarpDay.add(dedupKey);
-                rawRows.push(p);
-            }
         });
 
         let totalAmount = 0;
