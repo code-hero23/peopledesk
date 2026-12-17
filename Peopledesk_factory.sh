@@ -26,9 +26,9 @@ if [ ! -f "$APK_SRC" ]; then
   APK_SRC="app/build/outputs/apk/driver/release/app-driver-release-unsigned.apk"
 fi
 
-echo "[4/4] Copying APK to project root as peopledesk_factory_staffs.apk..."
-cp "$APK_SRC" "../../peopledesk_factory_staffs.apk"
+echo "[4/4] Copying APK to project root as Peopledesk_factory.apk..."
+cp "$APK_SRC" "../../Peopledesk_factory.apk"
 
 echo "============================================"
-echo " Done! APK saved to: peopledesk_factory_staffs.apk"
+echo " Done! APK saved to: Peopledesk_factory.apk"
 echo "============================================"
