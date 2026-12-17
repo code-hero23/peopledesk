@@ -1192,7 +1192,7 @@ const CarpenterManagement = () => {
                 prevCarpenter,
                 pastCarpentersPaid: pastWithPaid,
                 currentCarpenterPaid: currentPaid,
-                progressPercentage: matchingAssign?.progressPercentage || (r.status === 'Completed' ? 100 : 90),
+                progressPercentage: matchingAssign != null ? (matchingAssign.progressPercentage || 0) : ((r.status || '').toLowerCase().includes('completed') ? 100 : 0),
                 status: r.status || matchingAssign?.status || 'Active',
                 remarks: r.remarks || ''
             });
@@ -4223,6 +4223,17 @@ const CarpenterManagement = () => {
                                                                     <MapPin size={12} className="text-slate-400 flex-shrink-0" />
                                                                     <span className="truncate max-w-xs">{site.siteAddress || site.siteName}</span>
                                                                 </div>
+                                                                <div className="mt-1.5 flex items-center gap-2 max-w-[180px]">
+                                                                    <div className="flex-1 bg-slate-200 border border-slate-300/60 h-1.5 rounded-full overflow-hidden">
+                                                                        <div
+                                                                            className="h-full bg-[#39FF14] rounded-full shadow-[0_0_6px_rgba(57,255,20,0.55)]"
+                                                                            style={{ width: `${Math.min(100, Math.max(0, Number(site.progressPercentage) || 0))}%` }}
+                                                                        />
+                                                                    </div>
+                                                                    <span className="text-[10px] font-mono font-black text-slate-800 shrink-0">
+                                                                        {Number(site.progressPercentage) || 0}%
+                                                                    </span>
+                                                                </div>
                                                                 {site.remarks && (() => {
                                                                     const parts = site.remarks.split('|').map(p => p.trim()).filter(Boolean);
                                                                     const paymentLogs = parts.filter(p => p.startsWith('[') && p.includes('Paid'));
@@ -5748,6 +5759,45 @@ const CarpenterManagement = () => {
                                             );
                                         })}
                                     </select>
+                                    {adjustmentForm.carpenterRecordId && (() => {
+                                        const selRec = (carpenterRecords || []).find((r) => String(r.id) === String(adjustmentForm.carpenterRecordId));
+                                        if (!selRec) return null;
+                                        const linkedAssign = findLinkedAssignment(selRec);
+                                        const woVal = Number(selRec.workOrderValue) || 0;
+                                        const leoVal = (selRec.leoSirRate != null && !isNaN(Number(selRec.leoSirRate)) && Number(selRec.leoSirRate) > 0)
+                                            ? Number(selRec.leoSirRate)
+                                            : (woVal * 0.09);
+                                        const csVal = Number(selRec.cookscapeRate) || 0;
+                                        const progPct = linkedAssign != null ? (linkedAssign.progressPercentage || 0) : ((selRec.status || '').toLowerCase().includes('completed') ? 100 : 0);
+                                        return (
+                                            <div className="mt-2 p-3 rounded-xl bg-slate-50 border-2 border-slate-200 space-y-2">
+                                                <div className="grid grid-cols-3 gap-2 text-xs">
+                                                    <div className="bg-white p-2 rounded-lg border border-slate-200">
+                                                        <span className="block text-[9.5px] font-black uppercase text-slate-500">Work Order</span>
+                                                        <span className="font-mono font-black text-slate-900">{woVal > 0 ? formatCurrency(woVal) : '—'}</span>
+                                                    </div>
+                                                    <div className="bg-white p-2 rounded-lg border border-rose-200">
+                                                        <span className="block text-[9.5px] font-black uppercase text-rose-700">Leo Sir (9%)</span>
+                                                        <span className="font-mono font-black text-rose-900">{leoVal > 0 ? formatCurrency(leoVal) : '—'}</span>
+                                                    </div>
+                                                    <div className="bg-white p-2 rounded-lg border border-teal-200">
+                                                        <span className="block text-[9.5px] font-black uppercase text-teal-700">Cookscape Rate</span>
+                                                        <span className="font-mono font-black text-teal-900">{csVal > 0 ? formatCurrency(csVal) : '—'}</span>
+                                                    </div>
+                                                </div>
+                                                <div className="flex items-center gap-2.5 pt-1">
+                                                    <span className="text-[10px] font-black uppercase text-slate-700 shrink-0">Work Progress</span>
+                                                    <div className="flex-1 bg-slate-200 border border-slate-300/60 h-2 rounded-full overflow-hidden">
+                                                        <div
+                                                            className="h-full bg-[#39FF14] rounded-full shadow-[0_0_6px_rgba(57,255,20,0.55)]"
+                                                            style={{ width: `${Math.min(100, Math.max(0, progPct))}%` }}
+                                                        />
+                                                    </div>
+                                                    <span className="text-xs font-mono font-black text-slate-900 shrink-0">{progPct}%</span>
+                                                </div>
+                                            </div>
+                                        );
+                                    })()}
                                     {adjustmentForm.carpenterRecordId && (() => {
                                         const info = getRecentInputPrefill(adjustmentForm.carpenterRecordId, adjustmentForm.type);
                                         if (!info.summary) return null;
