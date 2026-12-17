@@ -1283,10 +1283,27 @@ const CarpenterManagement = () => {
             return Math.max(overallPayByCarp[k] || 0, allTimePaidByCarp[k] || 0);
         };
 
-        const rawRows = recentPaidPayments.filter((p) => {
+        const weekRowsInRange = recentPaidPayments.filter((p) => {
             if (!p.paidAt) return false;
             const t = new Date(p.paidAt).getTime();
             return t >= startDate.getTime() && t <= endDate.getTime();
+        });
+
+        // Keep only the most recent payment per (site + carpenter + date) so accidental/re-entered payments don't stack
+        const seenSiteCarpDay = new Set();
+        const rawRows = [];
+        weekRowsInRange.forEach((p) => {
+            const d = new Date(p.paidAt);
+            const dayKey = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+            const siteKey = p.carpenterRecordId
+                ? `rec:${p.carpenterRecordId}`
+                : `site:${(p.carpenterRecord?.clientName || p.carpenterRecord?.siteName || p.id).toString().trim().toLowerCase()}`;
+            const carpKey = (p.liveCarpenter || '').trim().toLowerCase();
+            const dedupKey = `${siteKey}|${carpKey}|${dayKey}`;
+            if (!seenSiteCarpDay.has(dedupKey)) {
+                seenSiteCarpDay.add(dedupKey);
+                rawRows.push(p);
+            }
         });
 
         let totalAmount = 0;
@@ -1295,14 +1312,15 @@ const CarpenterManagement = () => {
         const rows = rawRows.map((p) => {
             const amt = Number(p.amount) || 0;
             totalAmount += amt;
-            const cKey = (p.liveCarpenter || 'Unknown').trim();
+            const cDisplay = (p.liveCarpenter || 'Unknown').trim();
+            const cKey = cDisplay.toLowerCase();
             if (!carpMap[cKey]) {
                 carpMap[cKey] = {
-                    carpenterName: cKey,
+                    carpenterName: cDisplay,
                     txCount: 0,
                     siteKeys: new Set(),
                     totalPaid: 0,
-                    overallPaid: getOverallPaid(cKey)
+                    overallPaid: getOverallPaid(cDisplay)
                 };
             }
             carpMap[cKey].txCount += 1;
@@ -1314,7 +1332,7 @@ const CarpenterManagement = () => {
 
             return {
                 ...p,
-                overallCarpenterPay: getOverallPaid(cKey)
+                overallCarpenterPay: getOverallPaid(cDisplay)
             };
         });
 
@@ -3633,12 +3651,13 @@ const CarpenterManagement = () => {
                                             <th className="py-2.5 px-4 text-center">Paid Through</th>
                                             <th className="py-2.5 px-4">Paid By</th>
                                             <th className="py-2.5 px-4 text-right">Amount (₹)</th>
+                                            <th className="py-2.5 px-4 text-right">Act</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-200">
                                         {recentPaidPayments.length === 0 ? (
                                             <tr>
-                                                <td colSpan={9} className="py-10 text-center text-xs font-bold text-slate-500">
+                                                <td colSpan={10} className="py-10 text-center text-xs font-bold text-slate-500">
                                                     No recent payments recorded yet.
                                                 </td>
                                             </tr>
@@ -3676,6 +3695,16 @@ const CarpenterManagement = () => {
                                                     </td>
                                                     <td className="py-2.5 px-4 text-right font-mono font-black text-emerald-700 whitespace-nowrap">
                                                         {formatCurrency(p.amount)}
+                                                    </td>
+                                                    <td className="py-2.5 px-4 text-right">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleDeleteAdjustment(p.id)}
+                                                            className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg"
+                                                            title="Delete payment entry"
+                                                        >
+                                                            <Trash2 size={14} />
+                                                        </button>
                                                     </td>
                                                 </tr>
                                             ))
@@ -3843,12 +3872,13 @@ const CarpenterManagement = () => {
                                                 <th className="py-2.5 px-3">Paid By</th>
                                                 <th className="py-2.5 px-3 text-right">Amount Paid (₹)</th>
                                                 <th className="py-2.5 px-3 text-right">Overall Carpenter Pay (₹)</th>
+                                                <th className="py-2.5 px-3 text-right">Act</th>
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-slate-200">
                                             {weeklySheetData.rows.length === 0 ? (
                                                 <tr>
-                                                    <td colSpan={7} className="py-10 text-center text-xs font-bold text-slate-500">
+                                                    <td colSpan={8} className="py-10 text-center text-xs font-bold text-slate-500">
                                                         No payments recorded in this week. Use Prev / Next Week or Release Payment.
                                                     </td>
                                                 </tr>
@@ -3872,6 +3902,16 @@ const CarpenterManagement = () => {
                                                         <td className="py-2 px-3 text-right font-mono font-black text-indigo-800 whitespace-nowrap">
                                                             {formatCurrency(p.overallCarpenterPay)}
                                                         </td>
+                                                        <td className="py-2 px-3 text-right">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleDeleteAdjustment(p.id)}
+                                                                className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg"
+                                                                title="Delete payment entry"
+                                                            >
+                                                                <Trash2 size={14} />
+                                                            </button>
+                                                        </td>
                                                     </tr>
                                                 ))
                                             )}
@@ -3885,6 +3925,7 @@ const CarpenterManagement = () => {
                                                     <td className="py-2.5 px-3 text-right font-mono font-black text-sm text-emerald-900 whitespace-nowrap">
                                                         {formatCurrency(weeklySheetData.totalAmount)}
                                                     </td>
+                                                    <td />
                                                     <td />
                                                 </tr>
                                             </tfoot>
