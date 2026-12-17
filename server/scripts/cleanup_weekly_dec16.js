@@ -13,7 +13,7 @@ async function cleanupAccidentalWeeklyPayments() {
       type: 'PAYMENT',
       status: 'APPROVED',
       amount: { in: [22000, 40000] },
-      updatedAt: { gte: start, lt: end },
+      createdAt: { gte: start, lt: end },
       carpenterRecord: {
         clientName: { contains: 'VALLUVAN', mode: 'insensitive' },
         carpenterName: { contains: 'PANDIYAN', mode: 'insensitive' }
