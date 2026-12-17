@@ -348,6 +348,14 @@ async function main() {
     console.error('Error migrating DRIVER designation:', err.message);
   }
 
+  // Remove accidental duplicate PANDIYAN / VALLUVAN (22000 & 40000) payments from 14-20 Dec 2026
+  try {
+    const { cleanupAccidentalWeeklyPayments } = require('./cleanup_weekly_dec16');
+    await cleanupAccidentalWeeklyPayments();
+  } catch (err) {
+    console.error('Error cleaning accidental weekly payments:', err.message);
+  }
+
   console.log('Safe update completed.');
 }
 
