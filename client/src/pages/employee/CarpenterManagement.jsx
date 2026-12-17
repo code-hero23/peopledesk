@@ -305,6 +305,7 @@ const CarpenterManagement = () => {
         amount: '',
         paymentMethod: 'UPI / GPay'
     });
+    const [adjustmentProgressPct, setAdjustmentProgressPct] = useState(0);
     const [editingHubRecord, setEditingHubRecord] = useState(null);
     const [pendingLinkAssignmentId, setPendingLinkAssignmentId] = useState(null);
     const [isSubmittingHub, setIsSubmittingHub] = useState(false);
@@ -1079,6 +1080,23 @@ const CarpenterManagement = () => {
         ];
     }, [filteredHubRecords, unlinkedHubAssignments]);
 
+    useEffect(() => {
+        if (!showAdjustmentModal || !adjustmentForm.carpenterRecordId) {
+            setAdjustmentProgressPct(0);
+            return;
+        }
+        const selRec = (carpenterRecords || []).find((r) => String(r.id) === String(adjustmentForm.carpenterRecordId));
+        if (!selRec) {
+            setAdjustmentProgressPct(0);
+            return;
+        }
+        const linkedAssign = findLinkedAssignment(selRec);
+        const pct = linkedAssign != null
+            ? (Number(linkedAssign.progressPercentage) || 0)
+            : ((selRec.status || '').toLowerCase().includes('completed') ? 100 : 0);
+        setAdjustmentProgressPct(Math.min(100, Math.max(0, pct)));
+    }, [showAdjustmentModal, adjustmentForm.carpenterRecordId, carpenterRecords, assignments]);
+
     const getCarpenterTenurePayments = (hubRecord, assignment) => {
         const totalAdvance = Number(hubRecord?.advance) || 0;
         const hist = Array.isArray(assignment?.carpentersHistory) ? assignment.carpentersHistory : [];
@@ -1564,6 +1582,25 @@ const CarpenterManagement = () => {
                 paymentMethod: canCrudCarpenterHub ? adjustmentForm.paymentMethod : null
             };
             await axios.post(`${baseUrl}/carpenter/adjustments`, payload, authHeaders);
+
+            if (canCrudCarpenterHub && adjustmentForm.carpenterRecordId) {
+                const selRec = (carpenterRecords || []).find((r) => String(r.id) === String(adjustmentForm.carpenterRecordId));
+                const linkedAssign = selRec ? findLinkedAssignment(selRec) : null;
+                const currentPct = linkedAssign != null ? (Number(linkedAssign.progressPercentage) || 0) : 0;
+                const nextPct = Math.min(100, Math.max(0, Number(adjustmentProgressPct) || 0));
+                if (linkedAssign && nextPct !== currentPct) {
+                    try {
+                        await axios.put(
+                            `${baseUrl}/carpenter-management/assignments/${linkedAssign.id}`,
+                            { progressPercentage: nextPct },
+                            authHeaders
+                        );
+                    } catch (progErr) {
+                        console.warn('Could not sync updated progress percentage:', progErr.message);
+                    }
+                }
+            }
+
             toast.success(
                 safeType === 'PAYMENT'
                     ? 'Payment released & recorded'
@@ -5785,15 +5822,32 @@ const CarpenterManagement = () => {
                                                         <span className="font-mono font-black text-teal-900">{csVal > 0 ? formatCurrency(csVal) : '—'}</span>
                                                     </div>
                                                 </div>
-                                                <div className="flex items-center gap-2.5 pt-1">
-                                                    <span className="text-[10px] font-black uppercase text-slate-700 shrink-0">Work Progress</span>
-                                                    <div className="flex-1 bg-slate-200 border border-slate-300/60 h-2 rounded-full overflow-hidden">
-                                                        <div
-                                                            className="h-full bg-[#39FF14] rounded-full shadow-[0_0_6px_rgba(57,255,20,0.55)]"
-                                                            style={{ width: `${Math.min(100, Math.max(0, progPct))}%` }}
-                                                        />
+                                                <div className="pt-1 space-y-1.5">
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <span className="text-[10px] font-black uppercase text-slate-700">Work Progress (%)</span>
+                                                        <div className="flex items-center gap-1">
+                                                            <input
+                                                                type="number"
+                                                                min="0"
+                                                                max="100"
+                                                                value={adjustmentProgressPct}
+                                                                onChange={(e) => {
+                                                                    const v = Math.min(100, Math.max(0, Number(e.target.value) || 0));
+                                                                    setAdjustmentProgressPct(v);
+                                                                }}
+                                                                className="w-16 px-2 py-1 text-right text-xs font-mono font-black bg-white border border-slate-300 rounded-lg text-slate-900 outline-none focus:ring-2 focus:ring-emerald-400"
+                                                            />
+                                                            <span className="text-xs font-mono font-black text-slate-800">%</span>
+                                                        </div>
                                                     </div>
-                                                    <span className="text-xs font-mono font-black text-slate-900 shrink-0">{progPct}%</span>
+                                                    <input
+                                                        type="range"
+                                                        min="0"
+                                                        max="100"
+                                                        value={adjustmentProgressPct}
+                                                        onChange={(e) => setAdjustmentProgressPct(Number(e.target.value) || 0)}
+                                                        className="w-full h-2 rounded-lg cursor-pointer accent-[#22c55e]"
+                                                    />
                                                 </div>
                                             </div>
                                         );
@@ -5833,12 +5887,12 @@ const CarpenterManagement = () => {
                                         {adjustmentForm.type === 'ADDITIONAL'
                                             ? 'Work Description *'
                                             : adjustmentForm.type === 'PAYMENT'
-                                            ? 'Payment Remarks / Work Stage *'
+                                            ? 'Payment Remarks / Work Stage (Optional)'
                                             : 'Rework Reason *'}
                                     </label>
                                     <input
                                         type="text"
-                                        required
+                                        required={adjustmentForm.type !== 'PAYMENT'}
                                         value={adjustmentForm.reason}
                                         onChange={(e) => setAdjustmentForm({ ...adjustmentForm, reason: e.target.value })}
                                         placeholder={
