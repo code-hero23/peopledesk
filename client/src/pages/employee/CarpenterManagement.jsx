@@ -4709,6 +4709,26 @@ const CarpenterManagement = () => {
                                     </div>
                                     <div className="flex items-center justify-between flex-wrap gap-1">
                                         <div className="flex gap-1.5 flex-wrap">
+                                            {[-10, -5, -1].map((dec) => {
+                                                const currentBase = targetAssignmentForLog?.progressPercentage || 0;
+                                                const nextVal = Math.max(0, currentBase + dec);
+                                                return (
+                                                    <button
+                                                        key={dec}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setDailyLogForm({
+                                                                ...dailyLogForm,
+                                                                progressPercentage: nextVal,
+                                                                markCompleted: nextVal >= 100
+                                                            });
+                                                        }}
+                                                        className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-900 border border-rose-300 rounded-lg text-[10px] font-black"
+                                                    >
+                                                        {dec}% ({nextVal}%)
+                                                    </button>
+                                                );
+                                            })}
                                             {[1, 5, 10, 20].map((inc) => {
                                                 const currentBase = targetAssignmentForLog?.progressPercentage || 0;
                                                 const nextVal = Math.min(100, currentBase + inc);
