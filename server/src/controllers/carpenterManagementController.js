@@ -630,10 +630,6 @@ const addDailyWorkLog = async (req, res) => {
         let requestedProg = parseInt(progressPercentage, 10);
         if (isNaN(requestedProg)) requestedProg = currentProg;
         if (isCompletedFlag) requestedProg = 100;
-        // Progress should be added, not reversed below current progress
-        if (requestedProg < currentProg) {
-            requestedProg = currentProg;
-        }
         const parsedProg = Math.min(100, Math.max(0, requestedProg));
 
         const parsedDate = logDate ? new Date(logDate) : new Date();
@@ -853,16 +849,17 @@ const updateDailyWorkLog = async (req, res) => {
             RETURNING *
         `, parsedDate, finalWorkDone, parsedProg, numCarpenters, numLabours, numHours, finalRemarks, finalRemarks, finalCarpenterNames, JSON.stringify(updatedPhotos), logId);
 
-        // Recalculate highest progress across all logs on assignment (handles out-of-order log dates)
-        const maxLogRows = await prisma.$queryRawUnsafe(`
-            SELECT COALESCE(MAX("progressPercentage"), 0)::int AS "maxProg"
+        // Sync overall assignment progress to the latest log's progress (allows increase & decrease)
+        const latestLogRows = await prisma.$queryRawUnsafe(`
+            SELECT "progressPercentage"
             FROM "CarpenterDailyWorkLog"
             WHERE "assignmentId" = $1
+            ORDER BY "logDate" DESC, "createdAt" DESC, id DESC
+            LIMIT 1
         `, assignmentId);
-        const newOverallProg = Math.max(
-            maxLogRows && maxLogRows.length > 0 ? Number(maxLogRows[0].maxProg) || 0 : 0,
-            parsedProg
-        );
+        const newOverallProg = latestLogRows && latestLogRows.length > 0
+            ? (Number(latestLogRows[0].progressPercentage) || 0)
+            : parsedProg;
         const isCompleted = isCompletedFlag || newOverallProg >= 100;
         const newStatus = isCompleted ? 'COMPLETED' : 'IN_PROGRESS';
 

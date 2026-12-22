@@ -4662,6 +4662,11 @@ const CarpenterManagement = () => {
                                                     +{dailyLogForm.progressPercentage - (targetAssignmentForLog?.progressPercentage || 0)}% added
                                                 </span>
                                             )}
+                                            {dailyLogForm.progressPercentage < (targetAssignmentForLog?.progressPercentage || 0) && (
+                                                <span className="text-[10px] font-black text-rose-900 bg-rose-100 px-1.5 py-0.5 rounded border border-rose-300">
+                                                    -{ (targetAssignmentForLog?.progressPercentage || 0) - dailyLogForm.progressPercentage }%
+                                                </span>
+                                            )}
                                         </div>
                                     </div>
                                     <div className="flex items-center gap-3">
@@ -4672,8 +4677,7 @@ const CarpenterManagement = () => {
                                             step="1"
                                             value={dailyLogForm.progressPercentage}
                                             onChange={(e) => {
-                                                const minProg = editingDailyLog ? 0 : (targetAssignmentForLog?.progressPercentage || 0);
-                                                const val = Math.max(minProg, Math.min(100, parseInt(e.target.value, 10) || minProg));
+                                                const val = Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0));
                                                 setDailyLogForm({
                                                     ...dailyLogForm,
                                                     progressPercentage: val,
@@ -4685,14 +4689,13 @@ const CarpenterManagement = () => {
                                         <div className="flex items-center gap-1.5 flex-shrink-0">
                                             <input
                                                 type="number"
-                                                min={editingDailyLog ? 0 : (targetAssignmentForLog?.progressPercentage || 0)}
+                                                min="0"
                                                 max="100"
                                                 step="1"
                                                 value={dailyLogForm.progressPercentage}
                                                 onChange={(e) => {
-                                                    const minProg = editingDailyLog ? 0 : (targetAssignmentForLog?.progressPercentage || 0);
                                                     const parsed = parseInt(e.target.value, 10);
-                                                    const val = isNaN(parsed) ? minProg : Math.max(minProg, Math.min(100, parsed));
+                                                    const val = isNaN(parsed) ? 0 : Math.max(0, Math.min(100, parsed));
                                                     setDailyLogForm({
                                                         ...dailyLogForm,
                                                         progressPercentage: val,
@@ -4741,7 +4744,7 @@ const CarpenterManagement = () => {
                                             </button>
                                         </div>
                                         <span className="text-[10px] text-slate-700 font-bold">
-                                            Starts at {targetAssignmentForLog?.progressPercentage || 0}% and increases (cannot decrease below {targetAssignmentForLog?.progressPercentage || 0}%)
+                                            Starts at {targetAssignmentForLog?.progressPercentage || 0}% (editable 0–100%, increase or decrease)
                                         </span>
                                     </div>
                                 </div>
