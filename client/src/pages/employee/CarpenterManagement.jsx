@@ -1826,6 +1826,77 @@ const CarpenterManagement = () => {
         toast.success('Carpenter ledger exported');
     };
 
+    const handleExportCarpenterSummarySheet = () => {
+        if (!canCrudCarpenterHub) {
+            toast.error('Only Admin and COO can download this sheet');
+            return;
+        }
+        if (filteredCarpenterPaymentLedger.length === 0) {
+            toast.info('No carpenter payment records to export');
+            return;
+        }
+
+        const now = new Date();
+        const monthShort = now.toLocaleString('en-US', { month: 'short' }).toUpperCase();
+        const dd = String(now.getDate()).padStart(2, '0');
+        const mm = String(now.getMonth() + 1).padStart(2, '0');
+        const yyyy = now.getFullYear();
+        const headerDate = `${monthShort} ${dd}.${mm}.${yyyy}`;
+
+        const aoa = [
+            [headerDate, '', '', '', ''],
+            ['s.no', 'Carpenter Name', 'Site name', 'Site value', 'Payment']
+        ];
+
+        let grandTotal = 0;
+        filteredCarpenterPaymentLedger.forEach((c, cIdx) => {
+            const sites = c.sites || [];
+            if (sites.length === 0) return;
+            const carpenterTotal = sites.reduce((sum, s) => sum + (Number(s.advance) || 0), 0);
+            grandTotal += carpenterTotal;
+
+            sites.forEach((s, sIdx) => {
+                const sitePaid = Number(s.advance) || 0;
+                aoa.push([
+                    sIdx === 0 ? cIdx + 1 : '',
+                    sIdx === 0 ? c.carpenterName : '',
+                    s.clientName || s.siteName || '—',
+                    sitePaid > 0 ? sitePaid : '',
+                    sIdx === 0 ? (carpenterTotal > 0 ? carpenterTotal : 0) : ''
+                ]);
+            });
+
+            aoa.push(['', '', '', '', '']);
+        });
+
+        aoa.push(['', '', '', 'Total', grandTotal]);
+
+        const ws = XLSX.utils.aoa_to_sheet(aoa);
+        ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 4 } }];
+        ws['!cols'] = [
+            { wch: 8 },
+            { wch: 22 },
+            { wch: 28 },
+            { wch: 16 },
+            { wch: 18 }
+        ];
+
+        for (let r = 2; r < aoa.length; r++) {
+            for (const cIdx of [3, 4]) {
+                const addr = XLSX.utils.encode_cell({ r, c: cIdx });
+                const cell = ws[addr];
+                if (cell && typeof cell.v === 'number') {
+                    cell.z = '₹ #,##0.00';
+                }
+            }
+        }
+
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Carpenter Payment Sheet');
+        XLSX.writeFile(wb, `Carpenter_Overall_Payment_Sheet_${now.toISOString().split('T')[0]}.xlsx`);
+        toast.success('Carpenter Overall Payment Sheet downloaded!');
+    };
+
     const handleToggleHubSelect = (id) => {
         setSelectedHubIds((prev) =>
             prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
@@ -3621,6 +3692,17 @@ const CarpenterManagement = () => {
                                 <Download size={15} />
                                 <span>Export Excel</span>
                             </button>
+                            {canCrudCarpenterHub && (
+                                <button
+                                    type="button"
+                                    onClick={handleExportCarpenterSummarySheet}
+                                    className="inline-flex items-center gap-2 px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-black uppercase shadow-xs"
+                                    title="Download carpenter-wise overall & site payment summary sheet"
+                                >
+                                    <FileSpreadsheet size={15} />
+                                    <span>Overall Payment Sheet</span>
+                                </button>
+                            )}
                             <button
                                 type="button"
                                 onClick={() => {
