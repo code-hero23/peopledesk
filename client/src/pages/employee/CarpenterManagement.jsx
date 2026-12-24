@@ -1831,17 +1831,46 @@ const CarpenterManagement = () => {
             toast.error('Only Admin and COO can download this sheet');
             return;
         }
-        if (filteredCarpenterPaymentLedger.length === 0) {
-            toast.info('No carpenter payment records to export');
+        if (!weeklySheetData?.rows || weeklySheetData.rows.length === 0) {
+            toast.info('No weekly payments found for the selected week');
             return;
         }
 
-        const now = new Date();
-        const monthShort = now.toLocaleString('en-US', { month: 'short' }).toUpperCase();
-        const dd = String(now.getDate()).padStart(2, '0');
-        const mm = String(now.getMonth() + 1).padStart(2, '0');
-        const yyyy = now.getFullYear();
-        const headerDate = `${monthShort} ${dd}.${mm}.${yyyy}`;
+        const weekStart = weeklySheetData.startDate;
+        const weekEnd = weeklySheetData.endDate;
+        const monthShort = weekEnd.toLocaleString('en-US', { month: 'short' }).toUpperCase();
+        const dd = String(weekEnd.getDate()).padStart(2, '0');
+        const mm = String(weekEnd.getMonth() + 1).padStart(2, '0');
+        const yyyy = weekEnd.getFullYear();
+        const weekRangeStr = `${weekStart.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} to ${weekEnd.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}`;
+        const headerDate = `${monthShort} ${dd}.${mm}.${yyyy} (${weekRangeStr})`;
+
+        // Group weekly payments by Carpenter -> Site
+        const carpGroupsMap = {};
+        weeklySheetData.rows.forEach((p) => {
+            const cDisplay = (p.liveCarpenter || 'Unknown').trim();
+            const cKey = cDisplay.toLowerCase();
+            if (!carpGroupsMap[cKey]) {
+                carpGroupsMap[cKey] = {
+                    carpenterName: cDisplay,
+                    totalPaid: 0,
+                    sitesMap: {}
+                };
+            }
+            const siteDisplay = (p.carpenterRecord?.clientName || p.carpenterRecord?.siteName || '—').trim();
+            const sKey = p.carpenterRecordId ? `rec:${p.carpenterRecordId}` : `site:${siteDisplay.toLowerCase()}`;
+            if (!carpGroupsMap[cKey].sitesMap[sKey]) {
+                carpGroupsMap[cKey].sitesMap[sKey] = {
+                    siteName: siteDisplay,
+                    paid: 0
+                };
+            }
+            const amt = Number(p.amount) || 0;
+            carpGroupsMap[cKey].sitesMap[sKey].paid += amt;
+            carpGroupsMap[cKey].totalPaid += amt;
+        });
+
+        const groupedCarpenters = Object.values(carpGroupsMap);
 
         const aoa = [
             [headerDate, '', '', '', ''],
@@ -1849,20 +1878,18 @@ const CarpenterManagement = () => {
         ];
 
         let grandTotal = 0;
-        filteredCarpenterPaymentLedger.forEach((c, cIdx) => {
-            const sites = c.sites || [];
+        groupedCarpenters.forEach((c, cIdx) => {
+            const sites = Object.values(c.sitesMap);
             if (sites.length === 0) return;
-            const carpenterTotal = sites.reduce((sum, s) => sum + (Number(s.advance) || 0), 0);
-            grandTotal += carpenterTotal;
+            grandTotal += c.totalPaid;
 
             sites.forEach((s, sIdx) => {
-                const sitePaid = Number(s.advance) || 0;
                 aoa.push([
                     sIdx === 0 ? cIdx + 1 : '',
                     sIdx === 0 ? c.carpenterName : '',
-                    s.clientName || s.siteName || '—',
-                    sitePaid > 0 ? sitePaid : '',
-                    sIdx === 0 ? (carpenterTotal > 0 ? carpenterTotal : 0) : ''
+                    s.siteName,
+                    s.paid > 0 ? s.paid : '',
+                    sIdx === 0 ? c.totalPaid : ''
                 ]);
             });
 
@@ -1892,9 +1919,10 @@ const CarpenterManagement = () => {
         }
 
         const wb = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(wb, ws, 'Carpenter Payment Sheet');
-        XLSX.writeFile(wb, `Carpenter_Overall_Payment_Sheet_${now.toISOString().split('T')[0]}.xlsx`);
-        toast.success('Carpenter Overall Payment Sheet downloaded!');
+        XLSX.utils.book_append_sheet(wb, ws, 'Weekly Carpenter Summary');
+        const endIso = `${weekEnd.getFullYear()}-${String(weekEnd.getMonth() + 1).padStart(2, '0')}-${String(weekEnd.getDate()).padStart(2, '0')}`;
+        XLSX.writeFile(wb, `Carpenter_Weekly_Payment_Summary_${selectedWeekStart}_to_${endIso}.xlsx`);
+        toast.success('Weekly Carpenter Summary Sheet downloaded!');
     };
 
     const handleToggleHubSelect = (id) => {
